@@ -155,7 +155,7 @@ class _TributoFormScreenState extends State<TributoFormScreen> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       DropdownButtonFormField<VeiculoModel>(
-                        value: _veiculoSelecionado,
+                        initialValue: _veiculoSelecionado,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Veículo *',
@@ -178,7 +178,7 @@ class _TributoFormScreenState extends State<TributoFormScreen> {
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              value: _tipoTributo,
+                              initialValue: _tipoTributo,
                               decoration: const InputDecoration(labelText: 'Tipo *'),
                               items: const [
                                 DropdownMenuItem(value: 'IPVA', child: Text('IPVA')),
@@ -229,7 +229,7 @@ class _TributoFormScreenState extends State<TributoFormScreen> {
                       ),
                       const SizedBox(height: 14),
                       DropdownButtonFormField<int>(
-                        value: _totalParcelas,
+                        initialValue: _totalParcelas,
                         decoration: const InputDecoration(
                           labelText: 'Forma de Pagamento / Parcelas *',
                           prefixIcon: Icon(Icons.payments),
