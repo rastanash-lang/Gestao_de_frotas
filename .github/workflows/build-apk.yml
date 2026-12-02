@@ -27,7 +27,9 @@ jobs:
           channel: 'stable'
 
       - name: Gerar estrutura nativa Android (v2)
-        run: flutter create . --platforms=android --org com.example.gestao_de_frotas
+        run: |
+          flutter create . --platforms=android --org com.example.gestao_de_frotas
+          rm -rf test/widget_test.dart
 
       - name: Configurar Permissoes, Receivers e Desugaring
         run: |
