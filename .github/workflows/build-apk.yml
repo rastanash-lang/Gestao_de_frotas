@@ -1,4 +1,4 @@
-name: Gerar APK Gestao de Frotas
+name: Build Flutter APK
 
 on:
   push:
@@ -26,10 +26,10 @@ jobs:
         with:
           channel: 'stable'
 
-      - name: Gerar estrutura nativa
+      - name: Gerar estrutura nativa Android (v2)
         run: flutter create . --platforms=android --org com.example.gestao_de_frotas
 
-      - name: Configurar Permissoes, Receivers e Desugaring para Notificacoes
+      - name: Configurar Permissoes, Receivers e Desugaring
         run: |
           python3 -c '
           import os, re
@@ -95,7 +95,7 @@ jobs:
       - name: Compilar APK
         run: flutter build apk --release --no-tree-shake-icons
 
-      - name: Disponibilizar APK para Download (Retencao de 1 dia)
+      - name: Disponibilizar APK para Download
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
@@ -103,11 +103,11 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 1
 
-      - name: Criar Release Permanente para Download Direto
+      - name: Criar Release Permanente
         uses: softprops/action-gh-release@v2
         if: success()
         with:
           tag_name: "v1.0-build-${{ github.run_number }}"
           name: "Gestão de Frotas v1.0 (Build ${{ github.run_number }})"
-          body: "APK do aplicativo Gestão de Frotas com controle de veículos, motoristas, vínculos, financeiro e alertas."
+          body: "APK do aplicativo Gestão de Frotas."
           files: build/app/outputs/flutter-apk/app-release.apk
