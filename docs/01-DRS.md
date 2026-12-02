@@ -1,1 +1,67 @@
+# Documento de Requisitos de Software (DRS) — Gestão de Frotas
 
+## 1. Introdução e Objetivo
+Aplicativo móvel nativo (Android `.apk`) desenvolvido em **Flutter/Dart** para substituir planilhas manuais (como controle de vistoria, vencimentos e tributos) por uma ferramenta centralizada, offline-first e responsiva para **celular e tablet**, operada exclusivamente pelo **Gestor da Frota**.
+
+## 2. Escopo e Plataforma
+- **Plataforma:** Android (`.apk`) adaptado para telas de **Celular** (layout vertical, navegação inferior) e **Tablet** (layout mestre-detalhe / navegação lateral).
+- **Operação Atual (MVP):** Uso exclusivo do **Gestor** (100% local/offline no aparelho, sem necessidade de servidor ou login complexo).
+- **Preparação para Expansão Futura (Roadmap):** Estrutura de dados preparada para futura sincronização em nuvem e acesso restrito de consulta para motoristas.
+
+## 3. Requisitos Funcionais (RF)
+
+### RF01 — Gestão de Veículos (CRUD)
+- Cadastrar, editar, visualizar, inativar e excluir veículos.
+- **Campos obrigatórios:** Placa (padrão antigo ou Mercosul, única), Modelo/Marca, Ano, Tipo (ex.: Caminhão, Utilitário, Passeio), Status (`Ativo`, `Em Manutenção`, `Inativo`).
+- **Campos de vencimento do veículo:** Data de validade do **Tacógrafo** e Data da última/próxima **Vistoria**.
+
+### RF02 — Gestão de Motoristas (CRUD)
+- Cadastrar, editar, visualizar, inativar e excluir motoristas.
+- **Campos obrigatórios:** Nome completo, CPF (único), Telefone/WhatsApp, Categoria da CNH, Data de vencimento da **CNH**, Data de vencimento do **Exame Toxicológico** e Status (`Ativo`, `Inativo`).
+
+### RF03 — Vínculo Veículo ↔ Motorista
+- Permitir vincular motoristas a veículos (suportando 1 titular ou múltiplos motoristas/rodízio por veículo).
+- Manter histórico simples de vínculos (data início e data fim) para rastreabilidade.
+- **Regra de Bloqueio:** O sistema deve **impedir** o vínculo ativo de um motorista caso sua **CNH** ou **Exame Toxicológico** esteja vencido na data atual, exibindo alerta explicativo.
+
+### RF04 — Controle Financeiro e Tributos (IPVA e Licenciamento)
+- Permitir lançar tributos por veículo e ano-exercício (`IPVA` e `Licenciamento`).
+- Suportar lançamento em **Cota Única** ou **Parcelado** (ex.: IPVA Parcela 1, Parcela 2, Parcela 3...), cada qual com sua própria data de vencimento, valor (`R$`) e status (`Pendente`, `Pago`, `Atrasado`).
+- Permitir dar baixa rápida (marcar parcela/cota como `Pago` informando a data de pagamento).
+
+### RF05 — Motor de Alertas (30, 15 e 7 dias) e Notificações
+- Calcular diariamente os dias restantes para vencimento de:
+  1. **CNH** (Motorista)
+  2. **Exame Toxicológico** (Motorista)
+  3. **Tacógrafo** (Veículo)
+  4. **Vistoria** (Veículo)
+  5. **Parcelas/Cotas de IPVA e Licenciamento** (Financeiro)
+- Classificar visualmente pelo **Semáforo de Urgência**:
+  - **Verde (Em dia):** > 30 dias para vencer (ou `Pago`).
+  - **Amarelo (Atenção):** entre 15 e 30 dias para vencer.
+  - **Vermelho (Urgente / Vencido):** ≤ 7 dias para vencer ou já vencido.
+- Disparar **notificações locais nativas** no celular/tablet do gestor nos marcos de 30, 15 e 7 dias.
+- *(Preparado para futuro)* Estrutura pronta para disparo de mensagens/alertas aos motoristas em versões posteriores.
+
+### RF06 — Dashboard Executivo do Gestor
+- Tela inicial com resumo imediato:
+  - Contadores por cor do semáforo (Urgentes/Vencidos, Atenção, Em dia).
+  - Resumo financeiro do mês/ano (Total Pago vs. Total a Pagar de IPVA/Licenciamento).
+  - Lista priorizada dos próximos vencimentos ordenados do mais urgente para o mais distante.
+
+### RF07 — Importação Inicial via CSV e Backup
+- Permitir importar planilhas `.csv` (padrão UTF-8 separado por `;` ou `,`) para carga inicial rápida de **Veículos** e **Motoristas**.
+- Exibir pré-visualização e relatório de linhas importadas com sucesso ou ignoradas por erro/duplicidade.
+- Permitir exportar backup completo dos dados (JSON ou CSV) para segurança local.
+
+## 4. Requisitos Não Funcionais (RNF)
+- **RNF01 (Offline-First):** Todas as operações de leitura, cadastro e cálculo devem funcionar 100% sem conexão com a internet usando banco local SQLite.
+- **RNF02 (Responsividade Celular & Tablet):** Interface adaptativa (Material 3) que ajusta navegação e colunas conforme o tamanho da tela (Smartphone retrato ou Tablet paisagem/retrato).
+- **RNF03 (Extensibilidade Futura):** O esquema do banco deve prever colunas de controle (`id`, `created_at`, `updated_at`, `sync_status`) para facilitar futura integração com nuvem (ex.: Supabase) e perfil de acesso do motorista.
+- **RNF04 (Localização):** Datas no formato `DD/MM/AAAA` e valores monetários em `R$ 0,00`.
+
+## 5. Regras de Negócio Consolidadas
+- **RN01:** Não é permitido cadastrar dois veículos com a mesma Placa nem dois motoristas com o mesmo CPF.
+- **RN02:** Motorista com CNH ou Toxicológico vencido fica bloqueado para novos vínculos com veículos até que a data de validade seja renovada no cadastro.
+- **RN03:** Ao quitar todas as parcelas de um IPVA parcelado, o status geral daquele tributo no veículo passa automaticamente para `Quitado`.
+- **RN04:** Na importação CSV, registros com Placa ou CPF já existentes não duplicam o cadastro; o gestor escolhe se deseja ignorar ou atualizar os dados existentes.
