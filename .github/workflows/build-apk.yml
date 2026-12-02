@@ -31,11 +31,11 @@ jobs:
           flutter create . --platforms=android --org com.example.gestao_de_frotas
           rm -rf test/widget_test.dart
 
-      - name: Configurar Permissoes, Receivers, Desugaring e compileSdk 36
-        run: python3 scripts/config_android.py
-
       - name: Instalar dependencias
         run: flutter pub get
+
+      - name: Configurar Permissoes, Receivers, Desugaring e compileSdk 36
+        run: python3 scripts/config_android.py
 
       - name: Analisar codigo (Lint)
         run: flutter analyze --no-fatal-infos
