@@ -1,1 +1,126 @@
+import os
+import re
 
+
+def atualizar_manifest():
+    manifest = "android/app/src/main/AndroidManifest.xml"
+    if not os.path.exists(manifest):
+        return
+
+    with open(manifest, "r", encoding="utf-8") as f:
+        c = f.read()
+
+    perms = """
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    """
+    if "POST_NOTIFICATIONS" not in c:
+        c = c.replace("<application", perms + "\n    <application")
+
+    receivers = """
+    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+        </intent-filter>
+    </receiver>
+    """
+    if "ScheduledNotificationReceiver" not in c:
+        c = c.replace("</application>", receivers + "\n    </application>")
+
+    with open(manifest, "w", encoding="utf-8") as f:
+        f.write(c)
+
+
+def atualizar_app_gradle():
+    for grad in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
+        if not os.path.exists(grad):
+            continue
+
+        with open(grad, "r", encoding="utf-8") as f:
+            gc = f.read()
+
+        gc = re.sub(r"compileSdk\s*=.*", "compileSdk = 36", gc)
+        gc = re.sub(r"compileSdkVersion\s+.*", "compileSdkVersion 36", gc)
+        gc = re.sub(r"targetSdk\s*=.*", "targetSdk = 36", gc)
+        gc = re.sub(r"targetSdkVersion\s+.*", "targetSdkVersion 36", gc)
+
+        if "coreLibraryDesugaring" not in gc:
+            is_kts = grad.endswith(".kts")
+            desug_dep = (
+                '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
+                if is_kts
+                else '    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"'
+            )
+            desug_opt = (
+                "isCoreLibraryDesugaringEnabled = true"
+                if is_kts
+                else "coreLibraryDesugaringEnabled true"
+            )
+            gc = re.sub(
+                r"compileOptions\s*\{",
+                f"compileOptions {{\n        {desug_opt}",
+                gc,
+            )
+            if "dependencies {" in gc:
+                gc = gc.replace("dependencies {", f"dependencies {{\n{desug_dep}")
+            else:
+                gc += f"\ndependencies {{\n{desug_dep}\n}}\n"
+
+        with open(grad, "w", encoding="utf-8") as f:
+            f.write(gc)
+
+
+def atualizar_root_gradle():
+    root_grad_kts = "android/build.gradle.kts"
+    root_grad_groovy = "android/build.gradle"
+
+    if os.path.exists(root_grad_kts):
+        with open(root_grad_kts, "r", encoding="utf-8") as f:
+            rg = f.read()
+        if "subprojects" not in rg:
+            rg += """
+subprojects {
+    afterEvaluate {
+        val ext = extensions.findByName("android")
+        if (ext != null) {
+            try {
+                val method = ext.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
+                method.invoke(ext, 36)
+            } catch (_: Exception) {}
+        }
+    }
+}
+"""
+            with open(root_grad_kts, "w", encoding="utf-8") as f:
+                f.write(rg)
+
+    elif os.path.exists(root_grad_groovy):
+        with open(root_grad_groovy, "r", encoding="utf-8") as f:
+            rg = f.read()
+        if "subprojects {" not in rg:
+            rg += """
+subprojects {
+    afterEvaluate {
+        if (project.hasProperty("android")) {
+            android {
+                compileSdk 36
+            }
+        }
+    }
+}
+"""
+            with open(root_grad_groovy, "w", encoding="utf-8") as f:
+                f.write(rg)
+
+
+if __name__ == "__main__":
+    atualizar_manifest()
+    atualizar_app_gradle()
+    atualizar_root_gradle()
