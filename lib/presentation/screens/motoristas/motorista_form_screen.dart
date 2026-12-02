@@ -93,7 +93,7 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
 
     if (_exigeToxicologico && _validadeToxicologico == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             'Informe a validade do exame toxicológico para CNH categoria $_categoriaCnh.',
           ),
@@ -206,7 +206,7 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _categoriaCnh,
+                    initialValue: _categoriaCnh,
                     decoration: const InputDecoration(
                       labelText: 'Categoria CNH *',
                     ),
@@ -228,7 +228,7 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _status,
+                    initialValue: _status,
                     decoration: const InputDecoration(
                       labelText: 'Status *',
                     ),
