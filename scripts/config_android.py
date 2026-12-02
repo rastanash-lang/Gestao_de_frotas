@@ -80,27 +80,35 @@ def atualizar_app_gradle():
 def atualizar_root_gradle():
     root_grad_kts = "android/build.gradle.kts"
     root_grad_groovy = "android/build.gradle"
+    marker = "// FORCE_COMPILE_SDK_36"
 
     if os.path.exists(root_grad_kts):
         with open(root_grad_kts, "r", encoding="utf-8") as f:
             rg = f.read()
-        marker = "// FORCE_COMPILE_SDK_36"
         if marker not in rg:
             rg += f"""
 {marker}
-subprojects {{
-    afterEvaluate {{
-        val androidExt = extensions.findByName("android")
-        if (androidExt != null) {{
+fun applyCompileSdk36(p: Project) {{
+    val androidExt = p.extensions.findByName("android")
+    if (androidExt != null) {{
+        try {{
+            val setCompileSdk = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
+            setCompileSdk.invoke(androidExt, 36)
+        }} catch (_: Exception) {{
             try {{
-                val setCompileSdk = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
-                setCompileSdk.invoke(androidExt, 36)
-            }} catch (_: Exception) {{
-                try {{
-                    val setCompileSdkVersion = androidExt.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType)
-                    setCompileSdkVersion.invoke(androidExt, 36)
-                }} catch (_: Exception) {{}}
-            }}
+                val setCompileSdkVersion = androidExt.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType)
+                setCompileSdkVersion.invoke(androidExt, 36)
+            }} catch (_: Exception) {{}}
+        }}
+    }}
+}}
+
+subprojects {{
+    if (state.executed) {{
+        applyCompileSdk36(this)
+    }} else {{
+        afterEvaluate {{
+            applyCompileSdk36(this)
         }}
     }}
 }}
@@ -111,16 +119,23 @@ subprojects {{
     elif os.path.exists(root_grad_groovy):
         with open(root_grad_groovy, "r", encoding="utf-8") as f:
             rg = f.read()
-        marker = "// FORCE_COMPILE_SDK_36"
         if marker not in rg:
             rg += f"""
 {marker}
+def applyCompileSdk36Groovy(p) {{
+    if (p.hasProperty("android")) {{
+        p.android {{
+            compileSdk 36
+        }}
+    }}
+}}
+
 subprojects {{
-    afterEvaluate {{
-        if (project.hasProperty("android")) {{
-            project.android {{
-                compileSdk 36
-            }}
+    if (state.executed) {{
+        applyCompileSdk36Groovy(project)
+    }} else {{
+        afterEvaluate {{
+            applyCompileSdk36Groovy(project)
         }}
     }}
 }}
