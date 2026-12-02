@@ -86,7 +86,7 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Vincular Motorista'),
           content: DropdownButtonFormField<MotoristaModel>(
-            value: escolhido,
+            initialValue: escolhido,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Selecione o motorista'),
             items: motoristasAtivos
@@ -155,10 +155,12 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
   Widget build(BuildContext context) {
     final v = _veiculo;
 
-    return WillPopScope(
-      onWillPop: () async {
-        Navigator.of(context).pop(_houveAlteracao);
-        return false;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          Navigator.of(context).pop(_houveAlteracao);
+        }
       },
       child: Scaffold(
         appBar: AppBar(
