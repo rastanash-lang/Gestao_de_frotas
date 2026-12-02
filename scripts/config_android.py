@@ -84,19 +84,26 @@ def atualizar_root_gradle():
     if os.path.exists(root_grad_kts):
         with open(root_grad_kts, "r", encoding="utf-8") as f:
             rg = f.read()
-        if "subprojects" not in rg:
-            rg += """
-subprojects {
-    afterEvaluate {
-        val ext = extensions.findByName("android")
-        if (ext != null) {
-            try {
-                val method = ext.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
-                method.invoke(ext, 36)
-            } catch (_: Exception) {}
-        }
-    }
-}
+        marker = "// FORCE_COMPILE_SDK_36"
+        if marker not in rg:
+            rg += f"""
+{marker}
+subprojects {{
+    afterEvaluate {{
+        val androidExt = extensions.findByName("android")
+        if (androidExt != null) {{
+            try {{
+                val setCompileSdk = androidExt.javaClass.getMethod("setCompileSdk", Int::class.javaPrimitiveType)
+                setCompileSdk.invoke(androidExt, 36)
+            }} catch (_: Exception) {{
+                try {{
+                    val setCompileSdkVersion = androidExt.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType)
+                    setCompileSdkVersion.invoke(androidExt, 36)
+                }} catch (_: Exception) {{}}
+            }}
+        }}
+    }}
+}}
 """
             with open(root_grad_kts, "w", encoding="utf-8") as f:
                 f.write(rg)
@@ -104,17 +111,19 @@ subprojects {
     elif os.path.exists(root_grad_groovy):
         with open(root_grad_groovy, "r", encoding="utf-8") as f:
             rg = f.read()
-        if "subprojects {" not in rg:
-            rg += """
-subprojects {
-    afterEvaluate {
-        if (project.hasProperty("android")) {
-            android {
+        marker = "// FORCE_COMPILE_SDK_36"
+        if marker not in rg:
+            rg += f"""
+{marker}
+subprojects {{
+    afterEvaluate {{
+        if (project.hasProperty("android")) {{
+            project.android {{
                 compileSdk 36
-            }
-        }
-    }
-}
+            }}
+        }}
+    }}
+}}
 """
             with open(root_grad_groovy, "w", encoding="utf-8") as f:
                 f.write(rg)
