@@ -191,3 +191,11 @@ gestao_de_frotas/
             │   └── tributo_form_screen.dart
             └── config/
                 └── import_export_screen.dart
+
+                5. Atualizações Registradas Nesta Etapa
+
+CsvBackupService: adicionada detecção automática de tabela para vinculos, tributos, tributo_parcelas, veiculos, motoristas e JSON unificado/backup (importarArquivoInteligente() e restaurarBackupJson()), com execução transacional, checagem de chaves estrangeiras e remoção de import não utilizado.
+
+ImportExportScreen: convertida em tela de Configurações por seções (Backup e Importação de Dados funcional + seções reservadas para Alertas/Notificações e Sistema/Sincronização).
+
+AdaptiveScaffold e main.dart: ícone de engrenagem (Icons.settings) na AppBar e título fixo 'Gestão de Frotas'.
