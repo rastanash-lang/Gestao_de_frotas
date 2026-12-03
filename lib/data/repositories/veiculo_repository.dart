@@ -63,14 +63,24 @@ class VeiculoRepository {
     return VeiculoModel.fromMap(rows.first);
   }
 
-  Future<VeiculoModel> salvar(VeiculoModel veiculo) async {
+  Future<VeiculoModel> salvar(
+    VeiculoModel veiculo, {
+    bool ignorarDuplicadoPorId = false,
+  }) async {
     final db = await _dbHelper.database;
     final now = DateHelper.nowIsoTimestamp();
     final placaLimpa = Validators.normalizarPlaca(veiculo.placa);
 
-    final existente = await buscarPorPlaca(placaLimpa);
-    if (existente != null && existente.id != veiculo.id) {
+    final existentePlaca = await buscarPorPlaca(placaLimpa);
+    if (existentePlaca != null && existentePlaca.id != veiculo.id) {
       throw Exception('Já existe um veículo cadastrado com a placa $placaLimpa.');
+    }
+
+    if (veiculo.id.isNotEmpty) {
+      final existenteId = await buscarPorId(veiculo.id);
+      if (existenteId != null && ignorarDuplicadoPorId) {
+        return existenteId;
+      }
     }
 
     final ehNovo = veiculo.id.isEmpty;
@@ -85,7 +95,8 @@ class VeiculoRepository {
     await db.insert(
       'veiculos',
       registro.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.abort,
+      conflictAlgorithm:
+          ignorarDuplicadoPorId ? ConflictAlgorithm.ignore : ConflictAlgorithm.abort,
     );
 
     return registro;
