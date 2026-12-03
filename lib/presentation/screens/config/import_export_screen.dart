@@ -19,10 +19,18 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       final res = await _service.importarCsv(isVeiculo: isVeiculo);
       if (!mounted) return;
       setState(() {
-        _ultimoResultado = res;
+        if (res != null) {
+          _ultimoResultado = res;
+        }
         _processando = false;
       });
-    } catch (e) {
+      if (res == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Nenhum arquivo selecionado.')),
+        );
+      }
+    } catch (e, st) {
+      debugPrint('Erro na importação CSV: $e\n$st');
       if (!mounted) return;
       setState(() => _processando = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -40,7 +48,8 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       await _service.exportarBackupJson();
       if (!mounted) return;
       setState(() => _processando = false);
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('Erro ao exportar backup: $e\n$st');
       if (!mounted) return;
       setState(() => _processando = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -79,15 +88,35 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                   ),
                   const SizedBox(height: 14),
                   FilledButton.tonalIcon(
-                    onPressed: _processando ? null : () => _executarImportacao(isVeiculo: true),
-                    icon: const Icon(Icons.local_shipping),
-                    label: const Text('Importar Veículos (.csv)'),
+                    onPressed: _processando
+                        ? null
+                        : () => _executarImportacao(isVeiculo: true),
+                    icon: _processando
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.local_shipping),
+                    label: Text(
+                      _processando ? 'Processando...' : 'Importar Veículos (.csv)',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   FilledButton.tonalIcon(
-                    onPressed: _processando ? null : () => _executarImportacao(isVeiculo: false),
-                    icon: const Icon(Icons.badge),
-                    label: const Text('Importar Motoristas (.csv)'),
+                    onPressed: _processando
+                        ? null
+                        : () => _executarImportacao(isVeiculo: false),
+                    icon: _processando
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.badge),
+                    label: Text(
+                      _processando ? 'Processando...' : 'Importar Motoristas (.csv)',
+                    ),
                   ),
                 ],
               ),
@@ -116,10 +145,15 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Icon(Icons.backup),
-                    label: Text(_processando ? 'Processando...' : 'Exportar Backup Completo'),
+                    label: Text(
+                      _processando ? 'Processando...' : 'Exportar Backup Completo',
+                    ),
                   ),
                 ],
               ),
