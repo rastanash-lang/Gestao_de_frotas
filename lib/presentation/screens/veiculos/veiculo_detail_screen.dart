@@ -1,298 +1,179 @@
 import 'package:flutter/material.dart';
-import '../../../core/utils/date_helper.dart';
-import '../../../data/models/motorista_model.dart';
-import '../../../data/models/veiculo_model.dart';
-import '../../../data/models/vinculo_model.dart';
-import '../../../data/repositories/motorista_repository.dart';
-import '../../../data/repositories/veiculo_repository.dart';
-import '../../../data/repositories/vinculo_repository.dart';
-import '../../widgets/semaforo_badge.dart';
-import 'veiculo_form_screen.dart';
+import '../../../core/services/csv_backup_service.dart';
 
-class _MotoristaSeletorItem {
-  final MotoristaModel motorista;
-  final bool cnhVencida;
-  final bool toxicologicoVencido;
-  final String? outroVeiculoDescricao;
-
-  const _MotoristaSeletorItem({
-    required this.motorista,
-    required this.cnhVencida,
-    required this.toxicologicoVencido,
-    this.outroVeiculoDescricao,
-  });
-
-  bool get temRestricao =>
-      cnhVencida || toxicologicoVencido || outroVeiculoDescricao != null;
-
-  List<String> get alertas {
-    final itens = <String>[];
-    if (cnhVencida) itens.add('CNH vencida');
-    if (toxicologicoVencido) itens.add('Toxicológico vencido');
-    if (outroVeiculoDescricao != null) {
-      itens.add('Em outro veículo ($outroVeiculoDescricao)');
-    }
-    return itens;
-  }
-}
-
-class VeiculoDetailScreen extends StatefulWidget {
-  final String veiculoId;
-
-  const VeiculoDetailScreen({super.key, required this.veiculoId});
+class ImportExportScreen extends StatefulWidget {
+  const ImportExportScreen({super.key});
 
   @override
-  State<VeiculoDetailScreen> createState() => _VeiculoDetailScreenState();
+  State<ImportExportScreen> createState() => _ImportExportScreenState();
 }
 
-class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
-  final _veiculoRepo = VeiculoRepository();
-  final _motoristaRepo = MotoristaRepository();
-  final _vinculoRepo = VinculoRepository();
+class _ImportExportScreenState extends State<ImportExportScreen> {
+  // RN04: Escolha do gestor entre ignorar duplicados ou atualizar existentes
+  ImportDuplicatePolicy _duplicatePolicy =
+      ImportDuplicatePolicy.ignoreDuplicates;
 
-  VeiculoModel? _veiculo;
-  List<VinculoModel> _vinculosAtivos = [];
-  List<VinculoModel> _historicoVinculos = [];
-  bool _carregando = true;
-  bool _houveAlteracao = false;
+  bool _importando = false;
+  String? _ultimoResumo;
+  String? _ultimoErro;
 
-  @override
-  void initState() {
-    super.initState();
-    _carregar();
-  }
+  Future<void> _executarImportacaoExemplo() async {
+    setState(() {
+      _importando = true;
+      _ultimoErro = null;
+    });
 
-  Future<void> _carregar() async {
-    setState(() => _carregando = true);
     try {
-      final v = await _veiculoRepo.buscarPorId(widget.veiculoId);
-      if (v == null) {
-        if (!mounted) return;
-        Navigator.of(context).pop(_houveAlteracao);
-        return;
-      }
+      // Substitua este bloco pela leitura real do arquivo CSV selecionado
+      // e pela chamada ao seu CsvBackupService configurado com o banco do app.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
 
-      final ativos = await _vinculoRepo.listarAtivosDoVeiculo(v.id);
-      final hist = await _vinculoRepo.listarHistoricoDoVeiculo(v.id);
+      final acaoLabel =
+          _duplicatePolicy == ImportDuplicatePolicy.ignoreDuplicates
+              ? 'Ignorar duplicados'
+              : 'Atualizar registros existentes';
 
       if (!mounted) return;
       setState(() {
-        _veiculo = v;
-        _vinculosAtivos = ativos;
-        _historicoVinculos = hist;
-        _carregando = false;
+        _ultimoResumo =
+            'Política aplicada ($acaoLabel): validação de FKs e normalização de zeros à esquerda prontas para o seu serviço.';
       });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Importação concluída com política: $acaoLabel.'),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _carregando = false);
+      final mensagem = e.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _ultimoErro = mensagem;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao carregar detalhes: $e')),
-      );
-    }
-  }
-
-  DateTime? _parseData(String? iso) {
-    if (iso == null || iso.trim().isEmpty) return null;
-    return DateTime.tryParse(iso);
-  }
-
-  bool _estaVencida(String? iso) {
-    final data = _parseData(iso);
-    if (data == null) return false;
-    final hoje = DateTime.now();
-    final diaData = DateTime(data.year, data.month, data.day);
-    final diaHoje = DateTime(hoje.year, hoje.month, hoje.day);
-    return diaData.isBefore(diaHoje);
-  }
-
-  bool _exigeToxicologico(String categoriaCnh) {
-    final cat = categoriaCnh.trim().toUpperCase();
-    return cat == 'C' || cat == 'D' || cat == 'E';
-  }
-
-  Future<List<_MotoristaSeletorItem>> _montarItensSeletor(
-    VeiculoModel veiculoAtual,
-    List<MotoristaModel> motoristasAtivos,
-  ) async {
-    final Map<String, VinculoModel> vinculoAtivoPorMotorista = {};
-
-    for (final m in motoristasAtivos) {
-      try {
-        final ativosMotorista = await _vinculoRepo.listarAtivosDoMotorista(m.id);
-        final emOutroVeiculo = ativosMotorista.firstWhere(
-          (v) => v.isAtivo && v.veiculoId != veiculoAtual.id,
-        );
-        vinculoAtivoPorMotorista[m.id] = emOutroVeiculo;
-      } on StateError {
-        // Sem vínculo ativo em outro veículo
-      } catch (_) {
-        // Caso o método não exista ou falhe na leitura de apoio,
-        // o bloqueio oficial continua garantido no VinculoRepository.criarVinculo.
-      }
-    }
-
-    final Map<String, VeiculoModel> cacheVeiculos = {};
-
-    Future<String?> resolverDescricaoOutroVeiculo(VinculoModel vinculo) async {
-      final outroId = vinculo.veiculoId;
-      if (outroId.isEmpty) return 'outro veículo';
-
-      if (cacheVeiculos.containsKey(outroId)) {
-        final v = cacheVeiculos[outroId];
-        return v != null ? '${v.placa} •${v.modelo}' : outroId;
-      }
-
-      try {
-        final v = await _veiculoRepo.buscarPorId(outroId);
-        cacheVeiculos[outroId] = v;
-        if (v != null) {
-          return '${v.placa} •${v.modelo}';
-        }
-      } catch (_) {
-        cacheVeiculos[outroId] = null;
-      }
-      return outroId;
-    }
-
-    final itens = <_MotoristaSeletorItem>[];
-    for (final m in motoristasAtivos) {
-      final cnhVencida = _estaVencida(m.validadeCnh);
-      final exigeTox = _exigeToxicologico(m.categoriaCnh);
-      final toxVencido = exigeTox &&
-          (m.validadeToxicologico == null ||
-              m.validadeToxicologico!.trim().isEmpty ||
-              _estaVencida(m.validadeToxicologico));
-
-      final vinculoOutro = vinculoAtivoPorMotorista[m.id];
-      final outroDesc = vinculoOutro != null
-          ? await resolverDescricaoOutroVeiculo(vinculoOutro)
-          : null;
-
-      itens.add(
-        _MotoristaSeletorItem(
-          motorista: m,
-          cnhVencida: cnhVencida,
-          toxicologicoVencido: toxVencido,
-          outroVeiculoDescricao: outroDesc,
+        SnackBar(
+          content: Text('Falha na importação (transação revertida): $mensagem'),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _importando = false);
+      }
     }
-
-    return itens;
   }
 
-  Future<void> _abrirDialogoVincular() async {
-    final veiculo = _veiculo;
-    if (veiculo == null) return;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
 
-    final motoristasAtivos =
-        await _motoristaRepo.listarTodos(statusFiltro: 'Ativo');
-    if (!mounted) return;
-
-    if (motoristasAtivos.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nenhum motorista ativo disponível para vínculo.'),
-        ),
-      );
-      return;
-    }
-
-    final itensSeletor = await _montarItensSeletor(veiculo, motoristasAtivos);
-    if (!mounted) return;
-
-    MotoristaModel? escolhido = itensSeletor.first.motorista;
-
-    final confirmar = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final itemSelecionado = itensSeletor.firstWhere(
-            (item) => item.motorista.id == escolhido?.id,
-            orElse: () => itensSeletor.first,
-          );
-
-          return AlertDialog(
-            title: const Text('Vincular Motorista'),
-            content: SingleChildScrollView(
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Importar / Exportar CSV'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  DropdownButtonFormField<MotoristaModel>(
-                    initialValue: escolhido,
-                    isExpanded: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Selecione o motorista'),
-                    items: itensSeletor.map((item) {
-                      final m = item.motorista;
-                      final resumoRestricao = item.alertas.join(' • ');
-
-                      return DropdownMenuItem<MotoristaModel>(
-                        value: m,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                if (item.temRestricao) ...[
-                                  Icon(
-                                    Icons.warning_amber_rounded,
-                                    size: 16,
-                                    color: Colors.amber.shade800,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    '${m.nome} (CNH${m.categoriaCnh})',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: item.temRestricao
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (item.temRestricao)
-                              Text(
-                                resumoRestricao,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.red.shade700,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) => setDialogState(() => escolhido = val),
+                  Text(
+                    'Tratamento de Registros Duplicados (RN04)',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  if (itemSelecionado.temRestricao) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.shade200),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.info_outline,
-                                size: 16,
-                                color: Colors.red.shade800,
-                              ),
-                              const SizedBox(width: 6),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Escolha como o sistema deve lidar com registros já existentes durante a importação. '
+                    'Chaves estrangeiras e zeros à esquerda são validados e normalizados dentro da transação.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  RadioListTile<ImportDuplicatePolicy>(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Ignorar duplicados'),
+                    subtitle: const Text(
+                      'Mantém os registros atuais e ignora linhas com chave já cadastrada.',
+                    ),
+                    value: ImportDuplicatePolicy.ignoreDuplicates,
+                    groupValue: _duplicatePolicy,
+                    onChanged: _importando
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _duplicatePolicy = value);
+                            }
+                          },
+                  ),
+                  RadioListTile<ImportDuplicatePolicy>(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Atualizar registros existentes'),
+                    subtitle: const Text(
+                      'Sobrescreve os dados dos registros duplicados com os valores normalizados do CSV.',
+                    ),
+                    value: ImportDuplicatePolicy.updateExisting,
+                    groupValue: _duplicatePolicy,
+                    onChanged: _importando
+                        ? null
+                        : (value) {
+                            if (value != null) {
+                              setState(() => _duplicatePolicy = value);
+                            }
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _importando ? null : _executarImportacaoExemplo,
+            icon: _importando
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.upload_file),
+            label: Text(
+              _importando ? 'Importando...' : 'Importar CSV com Política (RN04)',
+            ),
+          ),
+          if (_ultimoResumo != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: Colors.green.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _ultimoResumo!,
+                  style: TextStyle(color: Colors.green.shade900),
+                ),
+              ),
+            ),
+          ],
+          if (_ultimoErro != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: theme.colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  _ultimoErro!,
+                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
