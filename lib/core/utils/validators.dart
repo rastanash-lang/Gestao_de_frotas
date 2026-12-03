@@ -12,9 +12,14 @@ class Validators {
     return regexAntiga.hasMatch(limpa) || regexMercosul.hasMatch(limpa);
   }
 
-  /// Remove máscara e mantém apenas os 11 dígitos do CPF
+  /// Remove máscara, mantém apenas dígitos e completa com zeros à esquerda até 11 dígitos quando necessário
   static String limparCpf(String cpf) {
-    return cpf.replaceAll(RegExp(r'[^0-9]'), '');
+    final numeros = cpf.replaceAll(RegExp(r'[^0-9]'), '');
+    if (numeros.isEmpty) return '';
+    if (numeros.length < 11) {
+      return numeros.padLeft(11, '0');
+    }
+    return numeros;
   }
 
   /// Valida CPF (11 dígitos e dígitos verificadores)
