@@ -39,6 +39,69 @@ class CsvBackupService {
     return s;
   }
 
+  String _apenasDigitos(String valor) {
+    return valor.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  String _normalizarCpfComZeroEsquerda(String valor) {
+    final digitos = _apenasDigitos(valor);
+    if (digitos.isEmpty) return '';
+    if (digitos.length < 11) {
+      return digitos.padLeft(11, '0');
+    }
+    return digitos;
+  }
+
+  String _normalizarCnhComZeroEsquerda(String valor) {
+    final digitos = _apenasDigitos(valor);
+    if (digitos.isEmpty) return '';
+    if (digitos.length < 11) {
+      return digitos.padLeft(11, '0');
+    }
+    return digitos;
+  }
+
+  String _normalizarRenavam(String valor) {
+    return _apenasDigitos(valor);
+  }
+
+  Future<String?> _resolverMotoristaId(
+    DatabaseExecutor db,
+    String referenciaMotorista,
+  ) async {
+    final limpo = _limparCelula(referenciaMotorista);
+    if (limpo.isEmpty) return null;
+
+    final porId = await db.query(
+      'motoristas',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [limpo],
+      limit: 1,
+    );
+    if (porId.isNotEmpty) {
+      return porId.first['id'].toString();
+    }
+
+    final cpfNormalizado = _normalizarCpfComZeroEsquerda(limpo);
+    final cpfSemZero = cpfNormalizado.replaceFirst(RegExp(r'^0+'), '');
+
+    final motoristas = await db.query('motoristas', columns: ['id', 'cpf']);
+    for (final m in motoristas) {
+      final cpfBancoDigitos = _apenasDigitos((m['cpf'] ?? '').toString());
+      final cpfBancoNormalizado = cpfBancoDigitos.length < 11
+          ? cpfBancoDigitos.padLeft(11, '0')
+          : cpfBancoDigitos;
+
+      if (cpfBancoNormalizado == cpfNormalizado ||
+          (cpfSemZero.isNotEmpty && cpfBancoDigitos == cpfSemZero)) {
+        return m['id'].toString();
+      }
+    }
+
+    return null;
+  }
+
   int? _toInt(dynamic valor) {
     final s = _limparCelula(valor);
     if (s.isEmpty) return null;
@@ -162,7 +225,9 @@ class CsvBackupService {
       tipoDetectado = 'Parcelas de Tributo (tributo_parcelas)';
     } else if (mapaColunas.containsKey('tipo_tributo') || mapaColunas.containsKey('ano_exercicio')) {
       tipoDetectado = 'Tributos (tributos)';
-    } else if (mapaColunas.containsKey('motorista_id') || mapaColunas.containsKey('data_inicio')) {
+    } else if (mapaColunas.containsKey('motorista_id') ||
+        mapaColunas.containsKey('motorista_cpf') ||
+        mapaColunas.containsKey('data_inicio')) {
       tipoDetectado = 'Vínculos (vinculos)';
     } else if (mapaColunas.containsKey('placa') || mapaColunas.containsKey('modelo')) {
       tipoDetectado = 'Veículos (veiculos)';
@@ -254,10 +319,10 @@ class CsvBackupService {
     final idRaw = _valorPorColuna(row, cols, ['id'], -1);
     final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
     final veiculoId = _valorPorColuna(row, cols, ['veiculo_id'], 1);
-    final motoristaId = _valorPorColuna(row, cols, ['motorista_id'], 2);
+    final motoristaRef = _valorPorColuna(row, cols, ['motorista_id', 'motorista_cpf', 'cpf'], 2);
 
-    if (veiculoId.isEmpty || motoristaId.isEmpty) {
-      throw Exception('veiculo_id e motorista_id são obrigatórios.');
+    if (veiculoId.isEmpty || motoristaRef.isEmpty) {
+      throw Exception('veiculo_id e motorista_id (ou cpf) são obrigatórios.');
     }
 
     final vExiste = await db.query('veiculos', columns: ['id'], where: 'id = ?', whereArgs: [veiculoId], limit: 1);
@@ -265,9 +330,9 @@ class CsvBackupService {
       throw Exception('Veículo não encontrado para veiculo_id=$veiculoId.');
     }
 
-    final mExiste = await db.query('motoristas', columns: ['id'], where: 'id = ?', whereArgs: [motoristaId], limit: 1);
-    if (mExiste.isEmpty) {
-      throw Exception('Motorista não encontrado para motorista_id=$motoristaId.');
+    final motoristaId = await _resolverMotoristaId(db, motoristaRef);
+    if (motoristaId == null) {
+      throw Exception('Motorista não encontrado para referência="$motoristaRef".');
     }
 
     final existenteId = await db.query('vinculos', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
@@ -450,27 +515,34 @@ class CsvBackupService {
     final statusRaw = _valorPorColuna(row, cols, ['status'], 5);
     final tacografoRaw = _valorPorColuna(row, cols, ['validade_tacografo', 'tacografo'], 6);
     final vistoriaRaw = _valorPorColuna(row, cols, ['data_vistoria', 'vistoria'], 7);
+    final renavam = _normalizarRenavam(_valorPorColuna(row, cols, ['renavam'], -1));
     final createdAt = _valorPorColuna(row, cols, ['created_at'], 8);
     final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 9);
     final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 10)) ?? 0;
 
+    final dadosVeiculo = <String, dynamic>{
+      'id': id,
+      'placa': placa,
+      'modelo': modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
+      'ano': ano,
+      'tipo': tipoRaw.isNotEmpty ? tipoRaw : 'Outro',
+      'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
+      'validade_tacografo': tacografoRaw.isEmpty ? null : tacografoRaw,
+      'data_vistoria': vistoriaRaw.isEmpty
+          ? DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)))
+          : vistoriaRaw,
+      'created_at': createdAt.isNotEmpty ? createdAt : now,
+      'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+      'sync_status': syncStatus,
+    };
+
+    if (renavam.isNotEmpty && cols.containsKey('renavam')) {
+      dadosVeiculo['renavam'] = renavam;
+    }
+
     final inserido = await db.insert(
       'veiculos',
-      {
-        'id': id,
-        'placa': placa,
-        'modelo': modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
-        'ano': ano,
-        'tipo': tipoRaw.isNotEmpty ? tipoRaw : 'Outro',
-        'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
-        'validade_tacografo': tacografoRaw.isEmpty ? null : tacografoRaw,
-        'data_vistoria': vistoriaRaw.isNotEmpty
-            ? vistoriaRaw
-            : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180))),
-        'created_at': createdAt.isNotEmpty ? createdAt : now,
-        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
-        'sync_status': syncStatus,
-      },
+      dadosVeiculo,
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
 
@@ -488,7 +560,10 @@ class CsvBackupService {
     final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
     final nomeRaw = _valorPorColuna(row, cols, ['nome'], 1);
     final cpfRaw = _valorPorColuna(row, cols, ['cpf'], 2);
-    final cpf = Validators.limparCpf(cpfRaw);
+    final cpfNormalizado = _normalizarCpfComZeroEsquerda(cpfRaw);
+    final cpf = Validators.limparCpf(cpfNormalizado).isNotEmpty
+        ? Validators.limparCpf(cpfNormalizado)
+        : cpfNormalizado;
 
     if (cpf.isEmpty || !Validators.validarCpf(cpf)) {
       throw Exception('CPF inválido ("$cpfRaw").');
@@ -506,6 +581,9 @@ class CsvBackupService {
 
     final telefoneRaw = _valorPorColuna(row, cols, ['telefone'], 3);
     final catRaw = _valorPorColuna(row, cols, ['categoria_cnh', 'categoria'], 4);
+    final registroCnh = _normalizarCnhComZeroEsquerda(
+      _valorPorColuna(row, cols, ['registro_cnh', 'numero_cnh', 'cnh'], -1),
+    );
     final valCnhRaw = _valorPorColuna(row, cols, ['validade_cnh'], 5);
     final valToxRaw = _valorPorColuna(row, cols, ['validade_toxicologico', 'toxicologico'], 6);
     final statusRaw = _valorPorColuna(row, cols, ['status'], 7);
@@ -514,24 +592,33 @@ class CsvBackupService {
     final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 10);
     final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 11)) ?? 0;
 
+    final dadosMotorista = <String, dynamic>{
+      'id': id,
+      'nome': nomeRaw.isEmpty ? 'Motorista $cpf' : nomeRaw,
+      'cpf': cpf,
+      'telefone': telefoneRaw.isEmpty ? '' : telefoneRaw,
+      'categoria_cnh': catRaw.isNotEmpty ? catRaw.toUpperCase() : 'D',
+      'validade_cnh': valCnhRaw.isEmpty
+          ? DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)))
+          : valCnhRaw,
+      'validade_toxicologico': valToxRaw.isEmpty ? null : valToxRaw,
+      'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
+      'perfil_acesso': perfilRaw.isNotEmpty ? perfilRaw : 'motorista',
+      'created_at': createdAt.isNotEmpty ? createdAt : now,
+      'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+      'sync_status': syncStatus,
+    };
+
+    if (registroCnh.isNotEmpty &&
+        (cols.containsKey('registro_cnh') ||
+            cols.containsKey('numero_cnh') ||
+            cols.containsKey('cnh'))) {
+      dadosMotorista['registro_cnh'] = registroCnh;
+    }
+
     final inserido = await db.insert(
       'motoristas',
-      {
-        'id': id,
-        'nome': nomeRaw.isEmpty ? 'Motorista $cpf' : nomeRaw,
-        'cpf': cpf,
-        'telefone': telefoneRaw.isEmpty ? '' : telefoneRaw,
-        'categoria_cnh': catRaw.isNotEmpty ? catRaw.toUpperCase() : 'D',
-        'validade_cnh': valCnhRaw.isEmpty
-            ? DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)))
-            : valCnhRaw,
-        'validade_toxicologico': valToxRaw.isEmpty ? null : valToxRaw,
-        'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
-        'perfil_acesso': perfilRaw.isNotEmpty ? perfilRaw : 'motorista',
-        'created_at': createdAt.isNotEmpty ? createdAt : now,
-        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
-        'sync_status': syncStatus,
-      },
+      dadosMotorista,
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
 
