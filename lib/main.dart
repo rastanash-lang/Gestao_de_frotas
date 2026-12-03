@@ -91,7 +91,7 @@ class _HomePrincipalScreenState extends State<HomePrincipalScreen> {
     ];
 
     return AdaptiveScaffold(
-      titulo: 'Gestão de Frotas • ${destinos[_indiceAtual].rotulo}',
+      titulo: 'Gestão de Frotas',
       indiceAtual: _indiceAtual,
       onSelecionarIndice: (idx) {
         setState(() {
