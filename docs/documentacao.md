@@ -73,6 +73,19 @@ Em uma nova conversa, você pode anexar ou citar:
 skill.md (habilidade de memória e atualização contínua de documentação)
 
 documentacao.md (estado atual, o que funciona e de onde paramos)
+# Documentação Operacional — Gestão de Frotas
+
+## Estado Atual e Alterações da Sessão
+- **Status da compilação:** Alterações aplicadas localmente pelo usuário; aguardando resultado da compilação para validação final.
+- **Arquivos tocados / gerados na sessão:**
+  1. `lib/presentation/screens/motoristas/motorista_form_screen.dart` — Adicionado `_CpfInputFormatter` com máscara `000.000.000-00`, limite estrito de 11 dígitos e preservação da posição do cursor, mantendo `Validators.formatarCpf`, `Validators.limparCpf` e `Validators.validarCpf`.
+  2. `lib/presentation/screens/veiculos/veiculo_detail_screen.dart` — Sinalização no seletor de motoristas ativos para CNH vencida, toxicológico vencido (categorias C, D e E) e vínculo ativo em outro veículo, mantendo a validação/bloqueio definitivo em `VinculoRepository.criarVinculo`.
+  3. `lib/core/services/csv_backup_service.dart` — Adicionada estrutura para política de duplicados (RN04: ignorar duplicados vs. atualizar existentes), normalização com zero à esquerda e validação transacional de chaves estrangeiras (FK).
+  4. `lib/presentation/screens/config/import_export_screen.dart` — Adicionado controle para o gestor escolher entre ignorar duplicados e atualizar registros existentes na importação (RN04).
+
+## De Onde Paramos
+- Aguardando o resultado da compilação das alterações aplicadas.
+- Próximo passo imediato: validar a compilação (`flutter analyze` / build) e ajustar eventuais diferenças de assinatura/integração com os arquivos originais do repositório (especialmente `csv_backup_service.dart` e `import_export_screen.dart`).
 
 arquitetura.md (stack, modelo SQLite, telas e convenções de código)
 
