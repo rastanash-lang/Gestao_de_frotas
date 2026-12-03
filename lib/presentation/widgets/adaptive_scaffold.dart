@@ -43,8 +43,8 @@ class AdaptiveScaffold extends StatelessWidget {
       ...?acoesAppBar,
       if (onAbrirImportExport != null)
         IconButton(
-          icon: const Icon(Icons.import_export),
-          tooltip: 'CSV e Backup',
+          icon: const Icon(Icons.settings),
+          tooltip: 'Configurações',
           onPressed: onAbrirImportExport,
         ),
     ];
@@ -52,7 +52,11 @@ class AdaptiveScaffold extends StatelessWidget {
     if (isTablet) {
       return Scaffold(
         appBar: AppBar(
-          title: Text(titulo),
+          title: Text(
+            titulo,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           actions: acoes,
         ),
         body: Row(
@@ -81,7 +85,11 @@ class AdaptiveScaffold extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(titulo),
+        title: Text(
+          titulo,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: acoes,
       ),
       body: destinos[indiceAtual].tela,
