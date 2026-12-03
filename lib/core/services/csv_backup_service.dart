@@ -5,21 +5,21 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:uuid/uuid.dart';
 import '../../data/database/database_helper.dart';
-import '../../data/models/motorista_model.dart';
-import '../../data/models/veiculo_model.dart';
-import '../../data/repositories/motorista_repository.dart';
-import '../../data/repositories/veiculo_repository.dart';
 import '../utils/date_helper.dart';
 import '../utils/validators.dart';
 
 class ResultadoImportacaoCsv {
+  final String tipoDetectado;
   final int importados;
   final int ignoradosDuplicados;
   final int erros;
   final List<String> mensagens;
 
   const ResultadoImportacaoCsv({
+    this.tipoDetectado = 'Desconhecido',
     required this.importados,
     required this.ignoradosDuplicados,
     required this.erros,
@@ -28,9 +28,8 @@ class ResultadoImportacaoCsv {
 }
 
 class CsvBackupService {
-  final VeiculoRepository _veiculoRepo = VeiculoRepository();
-  final MotoristaRepository _motoristaRepo = MotoristaRepository();
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+  final Uuid _uuid = const Uuid();
 
   String _limparCelula(dynamic valor) {
     if (valor == null) return '';
@@ -39,6 +38,24 @@ class CsvBackupService {
     final lower = s.toLowerCase();
     if (lower == 'null' || lower == 'nan' || lower == 'none') return '';
     return s;
+  }
+
+  int? _toInt(dynamic valor) {
+    final s = _limparCelula(valor);
+    if (s.isEmpty) return null;
+    final asInt = int.tryParse(s);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(s.replaceAll(',', '.'));
+    return asDouble?.round();
+  }
+
+  double? _toDouble(dynamic valor) {
+    final s = _limparCelula(valor);
+    if (s.isEmpty) return null;
+    final normalizado = s.contains(',') && !s.contains('.')
+        ? s.replaceAll(',', '.')
+        : s.replaceAll(',', '');
+    return double.tryParse(normalizado);
   }
 
   String _valorPorColuna(
@@ -59,33 +76,25 @@ class CsvBackupService {
     return '';
   }
 
-  /// Lê um arquivo CSV selecionado pelo usuário.
-  /// Suporta tanto CSVs com coluna `id` (ex.: veiculos_limpo.csv / motoristas_limpo.csv)
-  /// quanto CSVs sem `id` no formato:
-  /// - Veículos: placa,modelo,ano,tipo,status,data_vistoria,validade_tacografo
-  /// - Motoristas: nome,cpf,telefone,categoria_cnh,validade_cnh,validade_toxicologico,status
-  Future<ResultadoImportacaoCsv> importarCsv({required bool isVeiculo}) async {
-    debugPrint('Abrindo FilePicker para importar ${isVeiculo ? "veiculos" : "motoristas"}...');
-
+  Future<String?> _selecionarArquivo({
+    required List<String> extensoesPermitidas,
+  }) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.any,
       withData: true,
     );
 
     if (result == null || result.files.isEmpty) {
-      debugPrint('FilePicker retornou nulo ou vazio.');
-      return const ResultadoImportacaoCsv(
-        importados: 0,
-        ignoradosDuplicados: 0,
-        erros: 0,
-        mensagens: ['Seleção de arquivo cancelada.'],
-      );
+      return null;
     }
 
     final file = result.files.first;
-    final nomeArquivo = file.name.toLowerCase();
-    if (!nomeArquivo.endsWith('.csv') && !nomeArquivo.endsWith('.txt')) {
-      throw Exception('Selecione um arquivo .csv válido (arquivo escolhido: ${file.name}).');
+    final nomeLower = file.name.toLowerCase();
+    final extValida = extensoesPermitidas.any((ext) => nomeLower.endsWith('.$ext'));
+    if (!extValida) {
+      throw Exception(
+        'Arquivo inválido (${file.name}). Selecione um arquivo ${extensoesPermitidas.map((e) => '.$e').join(' ou ')}.',
+      );
     }
 
     String conteudo = '';
@@ -99,11 +108,38 @@ class CsvBackupService {
 
     conteudo = conteudo.replaceAll('\uFEFF', '').replaceAll('\r\n', '\n');
     if (conteudo.trim().isEmpty) {
-      throw Exception('O arquivo CSV está vazio.');
+      throw Exception('O arquivo selecionado está vazio.');
     }
 
+    return conteudo;
+  }
+
+  /// Botão inteligente: detecta automaticamente se o arquivo é CSV de Vínculos,
+  /// Tributos, Parcelas, Veículos ou Motoristas, ou JSON unificado/backup.
+  Future<ResultadoImportacaoCsv> importarArquivoInteligente() async {
+    final conteudo = await _selecionarArquivo(extensoesPermitidas: ['csv', 'json', 'txt']);
+    if (conteudo == null) {
+      return const ResultadoImportacaoCsv(
+        tipoDetectado: 'Cancelado',
+        importados: 0,
+        ignoradosDuplicados: 0,
+        erros: 0,
+        mensagens: ['Seleção de arquivo cancelada.'],
+      );
+    }
+
+    final trimmed = conteudo.trimLeft();
+    if (trimmed.startsWith('{')) {
+      return _importarConteudoJson(trimmed, rotulo: 'JSON Inteligente');
+    }
+
+    return _importarConteudoCsv(conteudo);
+  }
+
+  Future<ResultadoImportacaoCsv> _importarConteudoCsv(String conteudo) async {
     final primeiraLinha = conteudo.split('\n').first;
-    final separador = primeiraLinha.contains(';') && !primeiraLinha.contains(',') ? ';' : ',';
+    final separador =
+        primeiraLinha.contains(';') && !primeiraLinha.contains(',') ? ';' : ',';
 
     final linhas = const CsvToListConverter(eol: '\n').convert(
       conteudo,
@@ -114,168 +150,94 @@ class CsvBackupService {
       throw Exception('O arquivo CSV não contém linhas válidas.');
     }
 
+    final primeira = linhas.first.map((e) => _limparCelula(e).toLowerCase()).toList();
+    final Map<String, int> mapaColunas = {};
+    for (int c = 0; c < primeira.length; c++) {
+      if (primeira[c].isNotEmpty) {
+        mapaColunas[primeira[c]] = c;
+      }
+    }
+
+    String tipoDetectado = 'CSV';
+    if (mapaColunas.containsKey('tributo_id') || mapaColunas.containsKey('numero_parcela')) {
+      tipoDetectado = 'Parcelas de Tributo (tributo_parcelas)';
+    } else if (mapaColunas.containsKey('tipo_tributo') || mapaColunas.containsKey('ano_exercicio')) {
+      tipoDetectado = 'Tributos (tributos)';
+    } else if (mapaColunas.containsKey('motorista_id') || mapaColunas.containsKey('data_inicio')) {
+      tipoDetectado = 'Vínculos (vinculos)';
+    } else if (mapaColunas.containsKey('placa') || mapaColunas.containsKey('modelo')) {
+      tipoDetectado = 'Veículos (veiculos)';
+    } else if (mapaColunas.containsKey('cpf') || mapaColunas.containsKey('nome')) {
+      tipoDetectado = 'Motoristas (motoristas)';
+    } else {
+      throw Exception(
+        'Não foi possível identificar a tabela do CSV pelas colunas: ${primeira.join(", ")}',
+      );
+    }
+
+    final temCabecalho = mapaColunas.isNotEmpty;
+    final inicioIdx = temCabecalho ? 1 : 0;
+
     int importados = 0;
     int duplicados = 0;
     int erros = 0;
     final mensagens = <String>[];
 
-    final primeira = linhas.first.map((e) => _limparCelula(e).toLowerCase()).toList();
-    final temCabecalho = primeira.contains('placa') ||
-        primeira.contains('cpf') ||
-        primeira.contains('nome') ||
-        primeira.contains('modelo');
+    final db = await _dbHelper.database;
 
-    final Map<String, int> mapaColunas = {};
-    if (temCabecalho) {
-      for (int c = 0; c < primeira.length; c++) {
-        if (primeira[c].isNotEmpty) {
-          mapaColunas[primeira[c]] = c;
+    await db.transaction((txn) async {
+      for (int i = inicioIdx; i < linhas.length; i++) {
+        final row = linhas[i];
+        if (row.isEmpty || row.every((c) => _limparCelula(c).isEmpty)) continue;
+
+        try {
+          if (tipoDetectado.startsWith('Vínculos')) {
+            final resLinha = await _inserirVinculo(txn, row, mapaColunas, i + 1);
+            if (resLinha == _StatusLinha.inserido) {
+              importados++;
+            } else if (resLinha == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          } else if (tipoDetectado.startsWith('Tributos')) {
+            final resLinha = await _inserirTributo(txn, row, mapaColunas, i + 1);
+            if (resLinha == _StatusLinha.inserido) {
+              importados++;
+            } else if (resLinha == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          } else if (tipoDetectado.startsWith('Parcelas')) {
+            final resLinha = await _inserirParcela(txn, row, mapaColunas, i + 1);
+            if (resLinha == _StatusLinha.inserido) {
+              importados++;
+            } else if (resLinha == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          } else if (tipoDetectado.startsWith('Veículos')) {
+            final resLinha = await _inserirVeiculo(txn, row, mapaColunas, i + 1);
+            if (resLinha == _StatusLinha.inserido) {
+              importados++;
+            } else if (resLinha == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          } else if (tipoDetectado.startsWith('Motoristas')) {
+            final resLinha = await _inserirMotorista(txn, row, mapaColunas, i + 1);
+            if (resLinha == _StatusLinha.inserido) {
+              importados++;
+            } else if (resLinha == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          }
+        } catch (e) {
+          erros++;
+          if (mensagens.length < 25) {
+            mensagens.add('Linha ${i + 1}: ${e.toString().replaceFirst('Exception: ', '')}');
+          }
         }
       }
-    }
-
-    final inicioIdx = temCabecalho ? 1 : 0;
-
-    for (int i = inicioIdx; i < linhas.length; i++) {
-      final row = linhas[i];
-      if (row.isEmpty || row.every((c) => _limparCelula(c).isEmpty)) continue;
-
-      try {
-        if (isVeiculo) {
-          final idCsv = _valorPorColuna(row, mapaColunas, ['id'], -1);
-          final placaRaw = _valorPorColuna(row, mapaColunas, ['placa'], 0);
-          final placa = Validators.normalizarPlaca(placaRaw);
-
-          if (placa.isEmpty || !Validators.validarPlaca(placa)) {
-            erros++;
-            if (mensagens.length < 20) {
-              mensagens.add('Linha ${i + 1}: placa inválida ("$placaRaw").');
-            }
-            continue;
-          }
-
-          final existente = await _veiculoRepo.buscarPorPlaca(placa);
-          if (existente != null) {
-            duplicados++;
-            continue;
-          }
-
-          final modeloRaw = _valorPorColuna(row, mapaColunas, ['modelo'], 1);
-          final anoRaw = _valorPorColuna(row, mapaColunas, ['ano'], 2);
-          final tipoRaw = _valorPorColuna(row, mapaColunas, ['tipo'], 3);
-          final statusRaw = _valorPorColuna(row, mapaColunas, ['status'], 4);
-          final vistoriaRaw = _valorPorColuna(
-            row,
-            mapaColunas,
-            ['data_vistoria', 'vistoria'],
-            5,
-          );
-          final tacografoRaw = _valorPorColuna(
-            row,
-            mapaColunas,
-            ['validade_tacografo', 'tacografo'],
-            6,
-          );
-
-          final ano = int.tryParse(anoRaw) ?? DateTime.now().year;
-          final tipo = tipoRaw.isNotEmpty ? tipoRaw : 'Outro';
-          final status = statusRaw.isNotEmpty ? statusRaw : 'Ativo';
-          final vistoria = vistoriaRaw.isNotEmpty
-              ? vistoriaRaw
-              : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)));
-          final tacografo = tacografoRaw.isNotEmpty ? tacografoRaw : null;
-
-          final now = DateHelper.nowIsoTimestamp();
-          await _veiculoRepo.salvar(
-            VeiculoModel(
-              id: idCsv,
-              placa: placa,
-              modelo: modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
-              ano: ano,
-              tipo: tipo,
-              status: status,
-              dataVistoria: vistoria,
-              validadeTacografo: tacografo,
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
-          importados++;
-        } else {
-          final idCsv = _valorPorColuna(row, mapaColunas, ['id'], -1);
-          final nomeRaw = _valorPorColuna(row, mapaColunas, ['nome'], 0);
-          final cpfRaw = _valorPorColuna(row, mapaColunas, ['cpf'], 1);
-          final cpf = Validators.limparCpf(cpfRaw);
-
-          if (cpf.isEmpty || !Validators.validarCpf(cpf)) {
-            erros++;
-            if (mensagens.length < 20) {
-              mensagens.add('Linha ${i + 1}: CPF inválido ("$cpfRaw").');
-            }
-            continue;
-          }
-
-          final existente = await _motoristaRepo.buscarPorCpf(cpf);
-          if (existente != null) {
-            duplicados++;
-            continue;
-          }
-
-          final telefoneRaw = _valorPorColuna(row, mapaColunas, ['telefone'], 2);
-          final catRaw = _valorPorColuna(
-            row,
-            mapaColunas,
-            ['categoria_cnh', 'categoria'],
-            3,
-          );
-          final valCnhRaw = _valorPorColuna(
-            row,
-            mapaColunas,
-            ['validade_cnh'],
-            4,
-          );
-          final valToxRaw = _valorPorColuna(
-            row,
-            mapaColunas,
-            ['validade_toxicologico', 'toxicologico'],
-            5,
-          );
-          final statusRaw = _valorPorColuna(row, mapaColunas, ['status'], 6);
-
-          final telefone = telefoneRaw.isNotEmpty ? telefoneRaw : '';
-          final cat = catRaw.isNotEmpty ? catRaw.toUpperCase() : 'D';
-          final valCnh = valCnhRaw.isNotEmpty
-              ? valCnhRaw
-              : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)));
-          final valTox = valToxRaw.isNotEmpty ? valToxRaw : null;
-          final status = statusRaw.isNotEmpty ? statusRaw : 'Ativo';
-
-          final now = DateHelper.nowIsoTimestamp();
-          await _motoristaRepo.salvar(
-            MotoristaModel(
-              id: idCsv,
-              nome: nomeRaw.isEmpty ? 'Motorista $cpf' : nomeRaw,
-              cpf: cpf,
-              telefone: telefone,
-              categoriaCnh: cat,
-              validadeCnh: valCnh,
-              validadeToxicologico: valTox,
-              status: status,
-              createdAt: now,
-              updatedAt: now,
-            ),
-          );
-          importados++;
-        }
-      } catch (e) {
-        erros++;
-        if (mensagens.length < 20) {
-          mensagens.add('Linha ${i + 1}: ${e.toString().replaceFirst('Exception: ', '')}');
-        }
-      }
-    }
+    });
 
     return ResultadoImportacaoCsv(
+      tipoDetectado: tipoDetectado,
       importados: importados,
       ignoradosDuplicados: duplicados,
       erros: erros,
@@ -283,7 +245,397 @@ class CsvBackupService {
     );
   }
 
-  /// Exporta backup completo do SQLite em JSON e abre o compartilhamento nativo do Android
+  Future<_StatusLinha> _inserirVinculo(
+    DatabaseExecutor db,
+    List<dynamic> row,
+    Map<String, int> cols,
+    int linhaNum,
+  ) async {
+    final now = DateHelper.nowIsoTimestamp();
+    final idRaw = _valorPorColuna(row, cols, ['id'], -1);
+    final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
+    final veiculoId = _valorPorColuna(row, cols, ['veiculo_id'], 1);
+    final motoristaId = _valorPorColuna(row, cols, ['motorista_id'], 2);
+
+    if (veiculoId.isEmpty || motoristaId.isEmpty) {
+      throw Exception('veiculo_id e motorista_id são obrigatórios.');
+    }
+
+    final vExiste = await db.query('veiculos', columns: ['id'], where: 'id = ?', whereArgs: [veiculoId], limit: 1);
+    if (vExiste.isEmpty) {
+      throw Exception('Veículo não encontrado para veiculo_id=$veiculoId.');
+    }
+
+    final mExiste = await db.query('motoristas', columns: ['id'], where: 'id = ?', whereArgs: [motoristaId], limit: 1);
+    if (mExiste.isEmpty) {
+      throw Exception('Motorista não encontrado para motorista_id=$motoristaId.');
+    }
+
+    final existenteId = await db.query('vinculos', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existenteId.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final dataInicioRaw = _valorPorColuna(row, cols, ['data_inicio'], 3);
+    final dataFimRaw = _valorPorColuna(row, cols, ['data_fim'], 4);
+    final ativoRaw = _valorPorColuna(row, cols, ['ativo'], 5);
+    final createdAt = _valorPorColuna(row, cols, ['created_at'], 6);
+    final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 7);
+    final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 8)) ?? 0;
+
+    final dataInicio = dataInicioRaw.isNotEmpty ? dataInicioRaw : DateHelper.dateToIso(DateTime.now());
+    final ativo = _toInt(ativoRaw) ?? (dataFimRaw.isEmpty ? 1 : 0);
+
+    final inserido = await db.insert(
+      'vinculos',
+      {
+        'id': id,
+        'veiculo_id': veiculoId,
+        'motorista_id': motoristaId,
+        'data_inicio': dataInicio,
+        'data_fim': dataFimRaw.isEmpty ? null : dataFimRaw,
+        'ativo': ativo,
+        'created_at': createdAt.isNotEmpty ? createdAt : now,
+        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+        'sync_status': syncStatus,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return inserido > 0 ? _StatusLinha.inserido : _StatusLinha.duplicado;
+  }
+
+  Future<_StatusLinha> _inserirTributo(
+    DatabaseExecutor db,
+    List<dynamic> row,
+    Map<String, int> cols,
+    int linhaNum,
+  ) async {
+    final now = DateHelper.nowIsoTimestamp();
+    final idRaw = _valorPorColuna(row, cols, ['id'], -1);
+    final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
+    final veiculoId = _valorPorColuna(row, cols, ['veiculo_id'], 1);
+
+    if (veiculoId.isEmpty) {
+      throw Exception('veiculo_id é obrigatório.');
+    }
+
+    final vExiste = await db.query('veiculos', columns: ['id'], where: 'id = ?', whereArgs: [veiculoId], limit: 1);
+    if (vExiste.isEmpty) {
+      throw Exception('Veículo não encontrado para veiculo_id=$veiculoId.');
+    }
+
+    final existenteId = await db.query('tributos', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existenteId.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final tipoTributoRaw = _valorPorColuna(row, cols, ['tipo_tributo'], 2);
+    final anoExercicio = _toInt(_valorPorColuna(row, cols, ['ano_exercicio'], 3)) ?? DateTime.now().year;
+    final totalParcelas = _toInt(_valorPorColuna(row, cols, ['total_parcelas'], 4)) ?? 1;
+    final valorTotal = _toDouble(_valorPorColuna(row, cols, ['valor_total'], 5)) ?? 0.0;
+    final statusGeralRaw = _valorPorColuna(row, cols, ['status_geral'], 6);
+    final createdAt = _valorPorColuna(row, cols, ['created_at'], 7);
+    final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 8);
+    final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 9)) ?? 0;
+
+    final inserido = await db.insert(
+      'tributos',
+      {
+        'id': id,
+        'veiculo_id': veiculoId,
+        'tipo_tributo': tipoTributoRaw.isNotEmpty ? tipoTributoRaw : 'IPVA',
+        'ano_exercicio': anoExercicio,
+        'total_parcelas': totalParcelas < 1 ? 1 : totalParcelas,
+        'valor_total': valorTotal,
+        'status_geral': statusGeralRaw.isNotEmpty ? statusGeralRaw : 'Em Aberto',
+        'created_at': createdAt.isNotEmpty ? createdAt : now,
+        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+        'sync_status': syncStatus,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return inserido > 0 ? _StatusLinha.inserido : _StatusLinha.duplicado;
+  }
+
+  Future<_StatusLinha> _inserirParcela(
+    DatabaseExecutor db,
+    List<dynamic> row,
+    Map<String, int> cols,
+    int linhaNum,
+  ) async {
+    final now = DateHelper.nowIsoTimestamp();
+    final idRaw = _valorPorColuna(row, cols, ['id'], -1);
+    final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
+    final tributoId = _valorPorColuna(row, cols, ['tributo_id'], 1);
+
+    if (tributoId.isEmpty) {
+      throw Exception('tributo_id é obrigatório.');
+    }
+
+    final tExiste = await db.query('tributos', columns: ['id'], where: 'id = ?', whereArgs: [tributoId], limit: 1);
+    if (tExiste.isEmpty) {
+      throw Exception('Tributo pai não encontrado para tributo_id=$tributoId.');
+    }
+
+    final existenteId = await db.query('tributo_parcelas', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existenteId.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final numeroParcela = _toInt(_valorPorColuna(row, cols, ['numero_parcela'], 2)) ?? 1;
+    final valorParcela = _toDouble(_valorPorColuna(row, cols, ['valor_parcela'], 3)) ?? 0.0;
+    final dataVencimentoRaw = _valorPorColuna(row, cols, ['data_vencimento'], 4);
+    final dataPagamentoRaw = _valorPorColuna(row, cols, ['data_pagamento'], 5);
+    final statusRaw = _valorPorColuna(row, cols, ['status'], 6);
+    final createdAt = _valorPorColuna(row, cols, ['created_at'], 7);
+    final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 8);
+    final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 9)) ?? 0;
+
+    final dataVencimento = dataVencimentoRaw.isNotEmpty
+        ? dataVencimentoRaw
+        : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 30)));
+
+    final inserido = await db.insert(
+      'tributo_parcelas',
+      {
+        'id': id,
+        'tributo_id': tributoId,
+        'numero_parcela': numeroParcela < 1 ? 1 : numeroParcela,
+        'valor_parcela': valorParcela,
+        'data_vencimento': dataVencimento,
+        'data_pagamento': dataPagamentoRaw.isEmpty ? null : dataPagamentoRaw,
+        'status': statusRaw.isNotEmpty
+            ? statusRaw
+            : (dataPagamentoRaw.isNotEmpty ? 'Pago' : 'Pendente'),
+        'created_at': createdAt.isNotEmpty ? createdAt : now,
+        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+        'sync_status': syncStatus,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return inserido > 0 ? _StatusLinha.inserido : _StatusLinha.duplicado;
+  }
+
+  Future<_StatusLinha> _inserirVeiculo(
+    DatabaseExecutor db,
+    List<dynamic> row,
+    Map<String, int> cols,
+    int linhaNum,
+  ) async {
+    final now = DateHelper.nowIsoTimestamp();
+    final idRaw = _valorPorColuna(row, cols, ['id'], -1);
+    final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
+    final placaRaw = _valorPorColuna(row, cols, ['placa'], 1);
+    final placa = Validators.normalizarPlaca(placaRaw);
+
+    if (placa.isEmpty || !Validators.validarPlaca(placa)) {
+      throw Exception('Placa inválida ("$placaRaw").');
+    }
+
+    final existentePlaca = await db.query('veiculos', columns: ['id'], where: 'placa = ?', whereArgs: [placa], limit: 1);
+    if (existentePlaca.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final existenteId = await db.query('veiculos', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existenteId.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final modeloRaw = _valorPorColuna(row, cols, ['modelo'], 2);
+    final ano = _toInt(_valorPorColuna(row, cols, ['ano'], 3)) ?? DateTime.now().year;
+    final tipoRaw = _valorPorColuna(row, cols, ['tipo'], 4);
+    final statusRaw = _valorPorColuna(row, cols, ['status'], 5);
+    final tacografoRaw = _valorPorColuna(row, cols, ['validade_tacografo', 'tacografo'], 6);
+    final vistoriaRaw = _valorPorColuna(row, cols, ['data_vistoria', 'vistoria'], 7);
+    final createdAt = _valorPorColuna(row, cols, ['created_at'], 8);
+    final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 9);
+    final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 10)) ?? 0;
+
+    final inserido = await db.insert(
+      'veiculos',
+      {
+        'id': id,
+        'placa': placa,
+        'modelo': modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
+        'ano': ano,
+        'tipo': tipoRaw.isNotEmpty ? tipoRaw : 'Outro',
+        'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
+        'validade_tacografo': tacografoRaw.isEmpty ? null : tacografoRaw,
+        'data_vistoria': vistoriaRaw.isNotEmpty
+            ? vistoriaRaw
+            : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180))),
+        'created_at': createdAt.isNotEmpty ? createdAt : now,
+        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+        'sync_status': syncStatus,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return inserido > 0 ? _StatusLinha.inserido : _StatusLinha.duplicado;
+  }
+
+  Future<_StatusLinha> _inserirMotorista(
+    DatabaseExecutor db,
+    List<dynamic> row,
+    Map<String, int> cols,
+    int linhaNum,
+  ) async {
+    final now = DateHelper.nowIsoTimestamp();
+    final idRaw = _valorPorColuna(row, cols, ['id'], -1);
+    final id = idRaw.isNotEmpty ? idRaw : _uuid.v4();
+    final nomeRaw = _valorPorColuna(row, cols, ['nome'], 1);
+    final cpfRaw = _valorPorColuna(row, cols, ['cpf'], 2);
+    final cpf = Validators.limparCpf(cpfRaw);
+
+    if (cpf.isEmpty || !Validators.validarCpf(cpf)) {
+      throw Exception('CPF inválido ("$cpfRaw").');
+    }
+
+    final existenteCpf = await db.query('motoristas', columns: ['id'], where: 'cpf = ?', whereArgs: [cpf], limit: 1);
+    if (existenteCpf.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final existenteId = await db.query('motoristas', columns: ['id'], where: 'id = ?', whereArgs: [id], limit: 1);
+    if (existenteId.isNotEmpty) {
+      return _StatusLinha.duplicado;
+    }
+
+    final telefoneRaw = _valorPorColuna(row, cols, ['telefone'], 3);
+    final catRaw = _valorPorColuna(row, cols, ['categoria_cnh', 'categoria'], 4);
+    final valCnhRaw = _valorPorColuna(row, cols, ['validade_cnh'], 5);
+    final valToxRaw = _valorPorColuna(row, cols, ['validade_toxicologico', 'toxicologico'], 6);
+    final statusRaw = _valorPorColuna(row, cols, ['status'], 7);
+    final perfilRaw = _valorPorColuna(row, cols, ['perfil_acesso'], 8);
+    final createdAt = _valorPorColuna(row, cols, ['created_at'], 9);
+    final updatedAt = _valorPorColuna(row, cols, ['updated_at'], 10);
+    final syncStatus = _toInt(_valorPorColuna(row, cols, ['sync_status'], 11)) ?? 0;
+
+    final inserido = await db.insert(
+      'motoristas',
+      {
+        'id': id,
+        'nome': nomeRaw.isEmpty ? 'Motorista $cpf' : nomeRaw,
+        'cpf': cpf,
+        'telefone': telefoneRaw.isEmpty ? '' : telefoneRaw,
+        'categoria_cnh': catRaw.isNotEmpty ? catRaw.toUpperCase() : 'D',
+        'validade_cnh': valCnhRaw.isEmpty
+            ? DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)))
+            : valCnhRaw,
+        'validade_toxicologico': valToxRaw.isEmpty ? null : valToxRaw,
+        'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
+        'perfil_acesso': perfilRaw.isNotEmpty ? perfilRaw : 'motorista',
+        'created_at': createdAt.isNotEmpty ? createdAt : now,
+        'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
+        'sync_status': syncStatus,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return inserido > 0 ? _StatusLinha.inserido : _StatusLinha.duplicado;
+  }
+
+  /// Seleciona e restaura um arquivo .json de backup ou import_por_tabela.json.
+  Future<ResultadoImportacaoCsv> restaurarBackupJson() async {
+    final conteudo = await _selecionarArquivo(extensoesPermitidas: ['json']);
+    if (conteudo == null) {
+      return const ResultadoImportacaoCsv(
+        tipoDetectado: 'Backup JSON',
+        importados: 0,
+        ignoradosDuplicados: 0,
+        erros: 0,
+        mensagens: ['Seleção de arquivo de backup cancelada.'],
+      );
+    }
+
+    return _importarConteudoJson(conteudo, rotulo: 'Backup / Carga JSON');
+  }
+
+  Future<ResultadoImportacaoCsv> _importarConteudoJson(
+    String conteudo, {
+    required String rotulo,
+  }) async {
+    final dynamic decoded = jsonDecode(conteudo);
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('Formato JSON inválido: esperado objeto raiz com as tabelas.');
+    }
+
+    const ordemTabelas = [
+      'veiculos',
+      'motoristas',
+      'vinculos',
+      'tributos',
+      'tributo_parcelas',
+    ];
+
+    int importados = 0;
+    int duplicados = 0;
+    int erros = 0;
+    final mensagens = <String>[];
+
+    final db = await _dbHelper.database;
+
+    await db.transaction((txn) async {
+      for (final tabela in ordemTabelas) {
+        final lista = decoded[tabela];
+        if (lista is! List) continue;
+
+        for (int i = 0; i < lista.length; i++) {
+          final item = lista[i];
+          if (item is! Map) continue;
+
+          final cols = <String, int>{};
+          final row = <dynamic>[];
+          int idx = 0;
+          item.forEach((k, v) {
+            cols[k.toString().toLowerCase()] = idx;
+            row.add(v);
+            idx++;
+          });
+
+          try {
+            _StatusLinha st;
+            if (tabela == 'veiculos') {
+              st = await _inserirVeiculo(txn, row, cols, i + 1);
+            } else if (tabela == 'motoristas') {
+              st = await _inserirMotorista(txn, row, cols, i + 1);
+            } else if (tabela == 'vinculos') {
+              st = await _inserirVinculo(txn, row, cols, i + 1);
+            } else if (tabela == 'tributos') {
+              st = await _inserirTributo(txn, row, cols, i + 1);
+            } else {
+              st = await _inserirParcela(txn, row, cols, i + 1);
+            }
+
+            if (st == _StatusLinha.inserido) {
+              importados++;
+            } else if (st == _StatusLinha.duplicado) {
+              duplicados++;
+            }
+          } catch (e) {
+            erros++;
+            if (mensagens.length < 25) {
+              mensagens.add('$tabela[${i + 1}]: ${e.toString().replaceFirst('Exception: ', '')}');
+            }
+          }
+        }
+      }
+    });
+
+    return ResultadoImportacaoCsv(
+      tipoDetectado: rotulo,
+      importados: importados,
+      ignoradosDuplicados: duplicados,
+      erros: erros,
+      mensagens: mensagens,
+    );
+  }
+
+  /// Exporta backup completo do SQLite em JSON e abre o compartilhamento nativo do Android.
   Future<void> exportarBackupJson() async {
     final db = await _dbHelper.database;
 
@@ -301,7 +653,10 @@ class CsvBackupService {
     final dir = await getTemporaryDirectory();
     final nomeArquivo = 'backup_frotas_${DateTime.now().millisecondsSinceEpoch}.json';
     final arquivo = File('${dir.path}/$nomeArquivo');
-    await arquivo.writeAsString(const JsonEncoder.withIndent('  ').convert(backup), encoding: utf8);
+    await arquivo.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(backup),
+      encoding: utf8,
+    );
 
     await Share.shareXFiles(
       [XFile(arquivo.path)],
@@ -309,3 +664,5 @@ class CsvBackupService {
     );
   }
 }
+
+enum _StatusLinha { inserido, duplicado }
