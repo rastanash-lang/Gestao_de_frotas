@@ -9,6 +9,10 @@ class MotoristaRepository {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
   final Uuid _uuid = const Uuid();
 
+  String _apenasDigitos(String valor) {
+    return valor.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
   Future<List<MotoristaModel>> listarTodos({
     String? busca,
     String? statusFiltro,
@@ -24,9 +28,18 @@ class MotoristaRepository {
 
     if (busca != null && busca.trim().isNotEmpty) {
       final texto = '%${busca.trim()}%';
-      final cpfLimpo = '%${Validators.limparCpf(busca)}%';
-      whereClauses.add('(nome LIKE ? OR cpf LIKE ?)');
-      args.addAll([texto, cpfLimpo]);
+      final digitosBusca = _apenasDigitos(busca);
+      final cpfLimpo = Validators.limparCpf(busca);
+
+      final condicoesBusca = <String>['nome LIKE ?', 'cpf LIKE ?'];
+      args.addAll([texto, '%$cpfLimpo%']);
+
+      if (digitosBusca.isNotEmpty) {
+        condicoesBusca.add('cpf LIKE ?');
+        args.add('%$digitosBusca%');
+      }
+
+      whereClauses.add('(${condicoesBusca.join(' OR ')})');
     }
 
     final rows = await db.query(
@@ -54,12 +67,21 @@ class MotoristaRepository {
   Future<MotoristaModel?> buscarPorCpf(String cpf) async {
     final db = await _dbHelper.database;
     final cpfLimpo = Validators.limparCpf(cpf);
+    if (cpfLimpo.isEmpty) return null;
+
+    final cpfSemZero = cpfLimpo.replaceFirst(RegExp(r'^0+'), '');
+
     final rows = await db.query(
       'motoristas',
-      where: 'cpf = ?',
-      whereArgs: [cpfLimpo],
+      where: cpfSemZero.isNotEmpty && cpfSemZero != cpfLimpo
+          ? 'cpf = ? OR cpf = ?'
+          : 'cpf = ?',
+      whereArgs: cpfSemZero.isNotEmpty && cpfSemZero != cpfLimpo
+          ? [cpfLimpo, cpfSemZero]
+          : [cpfLimpo],
       limit: 1,
     );
+
     if (rows.isEmpty) return null;
     return MotoristaModel.fromMap(rows.first);
   }
