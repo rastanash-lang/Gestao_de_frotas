@@ -17,12 +17,13 @@ Aplicativo móvel nativo (Android `.apk`) desenvolvido em **Flutter/Dart** para 
 
 ### RF02 — Gestão de Motoristas (CRUD)
 - Cadastrar, editar, visualizar, inativar e excluir motoristas.
-- **Campos obrigatórios:** Nome completo, CPF (único), Telefone/WhatsApp, Categoria da CNH, Data de vencimento da **CNH**, Data de vencimento do **Exame Toxicológico** e Status (`Ativo`, `Inativo`).
+- **Campos obrigatórios:** Nome completo, CPF (único, 11 dígitos numéricos, com máscara `000.000.000-00`, limite estrito de 11 dígitos e preservação da posição do cursor durante a edição), Telefone/WhatsApp, Categoria da CNH, Data de vencimento da **CNH**, Data de vencimento do **Exame Toxicológico** e Status (`Ativo`, `Inativo`).
 
 ### RF03 — Vínculo Veículo ↔ Motorista
 - Permitir vincular motoristas a veículos (suportando 1 titular ou múltiplos motoristas/rodízio por veículo).
 - Manter histórico simples de vínculos (data início e data fim) para rastreabilidade.
-- **Regra de Bloqueio:** O sistema deve **impedir** o vínculo ativo de um motorista caso sua **CNH** ou **Exame Toxicológico** esteja vencido na data atual, exibindo alerta explicativo.
+- Sinalizar no seletor de motoristas ativos (na tela de detalhes do veículo) quais motoristas possuem CNH vencida, exame toxicológico vencido (categorias `C`, `D` e `E`) ou vínculo ativo em outro veículo.
+- **Regra de Bloqueio:** O sistema deve **impedir** o vínculo ativo de um motorista caso sua **CNH** ou **Exame Toxicológico** esteja vencido na data atual (ou demais regras de bloqueio do `VinculoRepository`), mantendo a validação/bloqueio definitivo em `VinculoRepository` e exibindo alerta explicativo.
 
 ### RF04 — Controle Financeiro e Tributos (IPVA e Licenciamento)
 - Permitir lançar tributos por veículo e ano-exercício (`IPVA` e `Licenciamento`).
@@ -50,8 +51,8 @@ Aplicativo móvel nativo (Android `.apk`) desenvolvido em **Flutter/Dart** para 
   - Lista priorizada dos próximos vencimentos ordenados do mais urgente para o mais distante.
 
 ### RF07 — Importação Inicial via CSV e Backup
-- Permitir importar planilhas `.csv` (padrão UTF-8 separado por `;` ou `,`) para carga inicial rápida de **Veículos** e **Motoristas**.
-- Exibir pré-visualização e relatório de linhas importadas com sucesso ou ignoradas por erro/duplicidade.
+- Permitir importar planilhas `.csv` (padrão UTF-8 separado por `;` ou `,`) e arquivos de backup/JSON para carga inicial rápida e restauração de dados (`veiculos`, `motoristas`, `vinculos`, `tributos`, `tributo_parcelas`), com normalização de zeros à esquerda e validação transacional de chaves estrangeiras.
+- Exibir pré-visualização e relatório de linhas importadas com sucesso, atualizadas ou ignoradas por erro/duplicidade.
 - Permitir exportar backup completo dos dados (JSON ou CSV) para segurança local.
 
 ## 4. Requisitos Não Funcionais (RNF)
@@ -64,4 +65,9 @@ Aplicativo móvel nativo (Android `.apk`) desenvolvido em **Flutter/Dart** para 
 - **RN01:** Não é permitido cadastrar dois veículos com a mesma Placa nem dois motoristas com o mesmo CPF.
 - **RN02:** Motorista com CNH ou Toxicológico vencido fica bloqueado para novos vínculos com veículos até que a data de validade seja renovada no cadastro.
 - **RN03:** Ao quitar todas as parcelas de um IPVA parcelado, o status geral daquele tributo no veículo passa automaticamente para `Quitado`.
-- **RN04:** Na importação CSV, registros com Placa ou CPF já existentes não duplicam o cadastro; o gestor escolhe se deseja ignorar ou atualizar os dados existentes.
+- **RN04:** Na importação CSV, registros com Placa, CPF ou chave única já existentes não duplicam o cadastro; o gestor escolhe se deseja **ignorar duplicados** ou **atualizar os dados existentes**, mantendo a normalização com zero à esquerda e a validação transacional de chaves estrangeiras.
+
+## 6. Atualizações Registradas Nesta Etapa (2026-12-03)
+- **Campo de CPF (`motorista_form_screen.dart`):** Reforçado o requisito de máscara `000.000.000-00`, limite estrito de 11 dígitos e preservação do cursor durante a edição.
+- **Seletor de Vínculo de Motorista (`veiculo_detail_screen.dart`):** Adicionada sinalização visual no seletor para CNH vencida, toxicológico vencido (categorias `C`, `D` e `E`) e vínculo ativo em outro veículo, preservando a validação/bloqueio definitivo em `VinculoRepository`.
+- **RN04 na Importação (`csv_backup_service.dart` e `import_export_screen.dart`):** Consolidada a opção do gestor entre ignorar duplicados ou atualizar registros existentes, mantendo normalização com zero à esquerda e validação transacional de chaves estrangeiras.
