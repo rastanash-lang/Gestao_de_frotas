@@ -13,15 +13,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   bool _processando = false;
   ResultadoImportacaoCsv? _ultimoResultado;
 
-  Future<void> _executarImportacao({required bool isVeiculo}) async {
+  Future<void> _executarImportacaoInteligente() async {
     setState(() => _processando = true);
     try {
-      final res = await _service.importarCsv(isVeiculo: isVeiculo);
+      final res = await _service.importarArquivoInteligente();
       if (!mounted) return;
-      final cancelado = res.importados == 0 &&
-          res.ignoradosDuplicados == 0 &&
-          res.erros == 0 &&
-          res.mensagens.contains('Seleção de arquivo cancelada.');
+      final cancelado = res.tipoDetectado == 'Cancelado';
 
       setState(() {
         if (!cancelado) {
@@ -36,12 +33,55 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         );
       }
     } catch (e, st) {
-      debugPrint('Erro na importação CSV: $e\n$st');
+      debugPrint('Erro na importação inteligente: $e\n$st');
       if (!mounted) return;
       setState(() => _processando = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
+
+  Future<void> _restaurarBackup() async {
+    setState(() => _processando = true);
+    try {
+      final res = await _service.restaurarBackupJson();
+      if (!mounted) return;
+      final cancelado = res.importados == 0 &&
+          res.ignoradosDuplicados == 0 &&
+          res.erros == 0 &&
+          res.mensagens.any((m) => m.contains('cancelada'));
+
+      setState(() {
+        if (!cancelado) {
+          _ultimoResultado = res;
+        }
+        _processando = false;
+      });
+
+      if (cancelado) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Restauração de backup cancelada.')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Backup processado: ${res.importados} importados, ${res.ignoradosDuplicados} ignorados.',
+            ),
+          ),
+        );
+      }
+    } catch (e, st) {
+      debugPrint('Erro ao restaurar backup: $e\n$st');
+      if (!mounted) return;
+      setState(() => _processando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erro ao restaurar backup: $e'),
           backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
@@ -54,6 +94,9 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       await _service.exportarBackupJson();
       if (!mounted) return;
       setState(() => _processando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backup JSON gerado para compartilhamento/salvamento.')),
+      );
     } catch (e, st) {
       debugPrint('Erro ao exportar backup: $e\n$st');
       if (!mounted) return;
@@ -70,7 +113,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Importação CSV e Backup'),
+        title: const Text('Importação e Backup'),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
@@ -82,46 +125,29 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Carga Inicial via CSV',
+                    'Importação Inteligente (CSV / JSON)',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Colunas Veículos: placa,modelo,ano,tipo,status,data_vistoria,validade_tacografo\n'
-                    'Colunas Motoristas: nome,cpf,telefone,categoria_cnh,validade_cnh,validade_toxicologico,status\n'
-                    'Datas no formato AAAA-MM-DD. Duplicidades são ignoradas automaticamente.',
+                    'Selecione o arquivo CSV de Vínculos, Tributos ou Parcelas (ou Veículos/Motoristas / JSON). '
+                    'O sistema identifica o destino automaticamente, valida vínculos com registros existentes e ignora duplicidades.',
                     style: TextStyle(fontSize: 13),
                   ),
                   const SizedBox(height: 14),
                   FilledButton.tonalIcon(
-                    onPressed: _processando
-                        ? null
-                        : () => _executarImportacao(isVeiculo: true),
+                    onPressed: _processando ? null : _executarImportacaoInteligente,
                     icon: _processando
                         ? const SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.local_shipping),
+                        : const Icon(Icons.auto_fix_high),
                     label: Text(
-                      _processando ? 'Processando...' : 'Importar Veículos (.csv)',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: _processando
-                        ? null
-                        : () => _executarImportacao(isVeiculo: false),
-                    icon: _processando
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.badge),
-                    label: Text(
-                      _processando ? 'Processando...' : 'Importar Motoristas (.csv)',
+                      _processando
+                          ? 'Processando...'
+                          : 'Importar Arquivo (Detecção Automática)',
                     ),
                   ),
                 ],
@@ -136,30 +162,41 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Backup Local (JSON)',
+                    'Backup e Restauração (JSON)',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Gera um arquivo completo com veículos, motoristas, vínculos e tributos para salvar no drive ou compartilhar.',
+                    'Salve/compartilhe um backup completo do banco local ou restaure dados a partir de um arquivo .json.',
                     style: TextStyle(fontSize: 13),
                   ),
                   const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: _processando ? null : _exportarBackup,
-                    icon: _processando
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.backup),
-                    label: Text(
-                      _processando ? 'Processando...' : 'Exportar Backup Completo',
-                    ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _processando ? null : _exportarBackup,
+                        icon: _processando
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.backup),
+                        label: Text(
+                          _processando ? 'Processando...' : 'Exportar Backup (.json)',
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _processando ? null : _restaurarBackup,
+                        icon: const Icon(Icons.restore),
+                        label: const Text('Restaurar Backup (.json)'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -174,10 +211,12 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Resultado da Importação',
+                      'Resultado da Operação',
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
+                    Text('Destino detectado: ${res.tipoDetectado}'),
+                    const SizedBox(height: 6),
                     Text('Importados: ${res.importados}'),
                     Text('Duplicados ignorados: ${res.ignoradosDuplicados}'),
                     Text('Erros: ${res.erros}'),
