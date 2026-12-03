@@ -1,22 +1,70 @@
-Arquivos atualizados:
+Documentação do Projeto — Gestão de Frotas
 
-lib/core/services/csv_backup_service.dart: leitura resiliente (path / bytes), remoção de BOM (\uFEFF) e \r\n, detecção de separador (; ou ,), mapeamento dinâmico por nome de coluna com fallback por índice, normalização de células vazias/null/NaN e preservação do id vindo do CSV.
+Última atualização: 2026-12-03
 
-lib/presentation/screens/config/import_export_screen.dart: tratamento de cancelamento de seleção com SnackBar, indicadores de carregamento e remoção de comparações redundantes com null (unnecessary_null_comparison).
+Status atual: Importação inteligente (CSV / JSON) implementada para as demais tabelas (vinculos, tributos, tributo_parcelas, além de veiculos e motoristas), backup e restauração JSON adicionados, tela de Configurações organizada por seções com botão de engrenagem no AdaptiveScaffold, e flutter analyze --no-fatal-infos sem warnings bloqueantes.
 
-lib/data/repositories/veiculo_repository.dart e lib/data/repositories/motorista_repository.dart: suporte ao parâmetro opcional ignorarDuplicadoPorId para evitar conflitos de id em reimportações preservando os UUIDs originais.
+1. O Que Já Foi Feito e Está Funcional
+
+1.1. Higienização e Geração de Dados Iniciais
+
+Foram processados os dados de origem da frota (veiculos.csv, motoristas.csv, vinculos.csv, tributos.csv, tributo_parcelas.csv e import_gestao_frotas_atualizado.sql).
+
+Foram gerados os arquivos de saída padronizados com UUIDs, datas ISO-8601 (YYYY-MM-DD) e sync_status = 0:
+
+output/import_por_tabela.json (contendo veiculos, motoristas, vinculos, tributos e tributo_parcelas).
+
+output/veiculos_limpo.csv (149 registros).
+
+output/motoristas_limpo.csv (123 registros).
+
+output/vinculos_limpo.csv (141 registros).
+
+output/tributos_limpo.csv (18 registros).
+
+output/tributo_parcelas_limpo.csv (18 registros).
+
+1.2. Importação de Veículos e Motoristas
+
+Corrigidos os problemas iniciais de seleção de arquivo e leitura de colunas com UUID (id), permitindo importar veículos e motoristas via CSV sem falhas de validação posicional.
+
+Adicionado suporte a ignorarDuplicadoPorId nos repositórios de veículos e motoristas.
+
+1.3. Importação Inteligente, Backup/Restauração JSON e Tela de Configurações
+
+Arquivos atualizados nesta etapa:
+
+lib/core/services/csv_backup_service.dart:
+
+Implementado importarArquivoInteligente() que identifica automaticamente o tipo de arquivo/tabela (vinculos, tributos, tributo_parcelas, veiculos, motoristas ou JSON unificado/backup) e executa a inserção em transação (db.transaction) com validação de chaves estrangeiras (veiculo_id, motorista_id, tributo_id) e prevenção de duplicidades (ConflictAlgorithm.ignore).
+
+Implementado restaurarBackupJson() para selecionar e restaurar arquivos .json respeitando a ordem de dependências (veiculos -> motoristas -> vinculos -> tributos -> tributo_parcelas).
+
+Removido o import não utilizado de package:flutter/foundation.dart.
+
+lib/presentation/screens/config/import_export_screen.dart:
+
+Reestruturada como tela de Configurações dividida por seções: Backup e Importação de Dados (com ações de Fazer Backup (.json), Restaurar Backup (.json) e Importação Inteligente), além das seções reservadas para Alertas e Notificações e Sistema e Sincronização.
+
+lib/presentation/widgets/adaptive_scaffold.dart:
+
+Ícone de ação atualizado para engrenagem de configurações (Icons.settings / tooltip 'Configurações') e prevenção de quebra de linha no título da AppBar.
+
+lib/main.dart:
+
+Título da AppBar fixado como 'Gestão de Frotas' (removendo o sufixo '• <aba>').
 
 2. De Onde Paramos (Ponto de Retomada)
 
-Importação de Veículos e Motoristas via CSV: concluída e funcionando.
+Código e análise estática: flutter analyze --no-fatal-infos sem warnings bloqueantes após remoção do import não utilizado em csv_backup_service.dart.
 
-Próximos passos pendentes / a validar:
+Próximos passos imediatos:
 
-Importação completa das demais entidades relacionadas (vinculos, tributos e tributo_parcelas) ou carga direta via import_por_tabela.json respeitando a ordem de chaves estrangeiras (veiculos e motoristas -> vinculos e tributos -> tributo_parcelas).
+Testar na prática a Importação Inteligente com os arquivos de vinculos, tributos e tributo_parcelas (e/ou import_por_tabela.json), verificando chaves estrangeiras e o relatório de importados/duplicados/erros.
 
-Revisão de campos nulos/vazios em motoristas (telefone e validade_cnh) frente às restrições de esquema e regras de negócio.
+Testar o fluxo completo de Exportar Backup (.json) e Restaurar Backup (.json) no dispositivo/emulador.
 
-Validação dos demais fluxos do app (Dashboard, Vínculos, Financeiro/Tributos, Notificações locais de 30/15/7 dias e Exportação/Compilação .apk via GitHub Actions).
+Validar os demais fluxos do app (Dashboard, Vínculos, Financeiro/Tributos, notificações locais de 30/15/7 dias e build .apk via GitHub Actions).
 
 3. Como Retomar em um Novo Chat
 
