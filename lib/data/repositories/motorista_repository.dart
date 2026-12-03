@@ -64,14 +64,24 @@ class MotoristaRepository {
     return MotoristaModel.fromMap(rows.first);
   }
 
-  Future<MotoristaModel> salvar(MotoristaModel motorista) async {
+  Future<MotoristaModel> salvar(
+    MotoristaModel motorista, {
+    bool ignorarDuplicadoPorId = false,
+  }) async {
     final db = await _dbHelper.database;
     final now = DateHelper.nowIsoTimestamp();
     final cpfLimpo = Validators.limparCpf(motorista.cpf);
 
-    final existente = await buscarPorCpf(cpfLimpo);
-    if (existente != null && existente.id != motorista.id) {
+    final existenteCpf = await buscarPorCpf(cpfLimpo);
+    if (existenteCpf != null && existenteCpf.id != motorista.id) {
       throw Exception('Já existe um motorista cadastrado com este CPF.');
+    }
+
+    if (motorista.id.isNotEmpty) {
+      final existenteId = await buscarPorId(motorista.id);
+      if (existenteId != null && ignorarDuplicadoPorId) {
+        return existenteId;
+      }
     }
 
     final ehNovo = motorista.id.isEmpty;
@@ -86,7 +96,8 @@ class MotoristaRepository {
     await db.insert(
       'motoristas',
       registro.toMap(),
-      conflictAlgorithm: ConflictAlgorithm.abort,
+      conflictAlgorithm:
+          ignorarDuplicadoPorId ? ConflictAlgorithm.ignore : ConflictAlgorithm.abort,
     );
 
     return registro;
