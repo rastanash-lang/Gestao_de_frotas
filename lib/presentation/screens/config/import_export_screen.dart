@@ -18,13 +18,19 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
     try {
       final res = await _service.importarCsv(isVeiculo: isVeiculo);
       if (!mounted) return;
+      final cancelado = res.importados == 0 &&
+          res.ignoradosDuplicados == 0 &&
+          res.erros == 0 &&
+          res.mensagens.contains('Seleção de arquivo cancelada.');
+
       setState(() {
-        if (res != null) {
+        if (!cancelado) {
           _ultimoResultado = res;
         }
         _processando = false;
       });
-      if (res == null) {
+
+      if (cancelado) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Nenhum arquivo selecionado.')),
         );
