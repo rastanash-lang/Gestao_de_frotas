@@ -12,7 +12,7 @@ Banco de Dados Local: SQLite via sqflite + path.
 
 Notificações Locais: flutter_local_notifications + timezone (alertas programados nos marcos de 30, 15 e 7 dias).
 
-Manipulação de Arquivos (CSV/JSON/Backup): file_picker (seleção de arquivos, usando FileType.any + validação de extensão e leitura via path ou bytes para maior compatibilidade no Android), csv (parser UTF-8 com suporte a , e ;, remoção de BOM e normalização de null/NaN), path_provider e share_plus.
+Manipulação de Arquivos (CSV/JSON/Backup): file_picker (FileType.any + verificação de extensão e leitura via path ou bytes), csv (parser UTF-8 com suporte a , e ;, remoção de BOM e normalização de null/NaN), path_provider e share_plus.
 
 Formatação Regional: intl (datas DD/MM/AAAA na UI, YYYY-MM-DD / ISO-8601 na persistência e moeda R$ 0,00).
 
@@ -116,11 +116,15 @@ status (TEXT NOT NULL — Pendente, Pago, Atrasado)
 
 created_at, updated_at (TEXT NOT NULL), sync_status (INTEGER DEFAULT 0)
 
-3. Mapa de Telas e Arquitetura Responsiva
+3. Mapa de Telas, Navegação e Arquitetura Responsiva
+
+App Principal (lib/main.dart): define o título fixo 'Gestão de Frotas' no AdaptiveScaffold, alterna os destinos (Dashboard, Veículos, Motoristas, Financeiro) e abre ImportExportScreen ao acionar o ícone de configurações.
 
 Scaffold Mestre (AdaptiveScaffold):
 
-< 600dp (Celular): NavigationBar inferior com 4 destinos (Dashboard, Veículos, Motoristas, Financeiro) + acesso a Importar CSV / Backup.
+Exibe ícone de engrenagem (Icons.settings) para acessar a tela de Configurações.
+
+< 600dp (Celular): NavigationBar inferior.
 
 >= 600dp (Tablet): NavigationRail lateral permanente e visualização dividida.
 
@@ -134,7 +138,7 @@ Motoristas (motoristas_screen.dart, motorista_form_screen.dart)
 
 Financeiro / Tributos (financeiro_screen.dart, tributo_form_screen.dart)
 
-Importação CSV & Backup (import_export_screen.dart)
+Configurações — Backup, Restauração e Importação Inteligente (import_export_screen.dart), organizada por seções (Backup e Importação de Dados, Alertas e Notificações, Sistema e Sincronização).
 
 4. Árvore de Arquivos do Projeto
 
