@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:csv/csv.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../data/database/database_helper.dart';
@@ -31,17 +32,48 @@ class CsvBackupService {
   final MotoristaRepository _motoristaRepo = MotoristaRepository();
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
 
+  String _limparCelula(dynamic valor) {
+    if (valor == null) return '';
+    final s = valor.toString().replaceAll('\uFEFF', '').trim();
+    if (s.isEmpty) return '';
+    final lower = s.toLowerCase();
+    if (lower == 'null' || lower == 'nan' || lower == 'none') return '';
+    return s;
+  }
+
+  String _valorPorColuna(
+    List<dynamic> row,
+    Map<String, int> indiceColunas,
+    List<String> nomesPossiveis,
+    int indiceFallback,
+  ) {
+    for (final nome in nomesPossiveis) {
+      final idx = indiceColunas[nome.toLowerCase()];
+      if (idx != null && idx >= 0 && idx < row.length) {
+        return _limparCelula(row[idx]);
+      }
+    }
+    if (indiceColunas.isEmpty && indiceFallback >= 0 && indiceFallback < row.length) {
+      return _limparCelula(row[indiceFallback]);
+    }
+    return '';
+  }
+
   /// Lê um arquivo CSV selecionado pelo usuário.
-  /// Formato esperado de Veículos: placa,modelo,ano,tipo,status,data_vistoria,validade_tacografo
-  /// Formato esperado de Motoristas: nome,cpf,telefone,categoria_cnh,validade_cnh,validade_toxicologico,status
+  /// Suporta tanto CSVs com coluna `id` (ex.: veiculos_limpo.csv / motoristas_limpo.csv)
+  /// quanto CSVs sem `id` no formato:
+  /// - Veículos: placa,modelo,ano,tipo,status,data_vistoria,validade_tacografo
+  /// - Motoristas: nome,cpf,telefone,categoria_cnh,validade_cnh,validade_toxicologico,status
   Future<ResultadoImportacaoCsv> importarCsv({required bool isVeiculo}) async {
+    debugPrint('Abrindo FilePicker para importar ${isVeiculo ? "veiculos" : "motoristas"}...');
+
     final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['csv', 'txt'],
+      type: FileType.any,
       withData: true,
     );
 
     if (result == null || result.files.isEmpty) {
+      debugPrint('FilePicker retornou nulo ou vazio.');
       return const ResultadoImportacaoCsv(
         importados: 0,
         ignoradosDuplicados: 0,
@@ -51,23 +83,35 @@ class CsvBackupService {
     }
 
     final file = result.files.first;
-    String conteudo;
-    if (file.bytes != null) {
-      conteudo = utf8.decode(file.bytes!, allowMalformed: true);
-    } else if (file.path != null) {
-      conteudo = await File(file.path!).readAsString(encoding: utf8);
-    } else {
-      throw Exception('Não foi possível ler o arquivo selecionado.');
+    final nomeArquivo = file.name.toLowerCase();
+    if (!nomeArquivo.endsWith('.csv') && !nomeArquivo.endsWith('.txt')) {
+      throw Exception('Selecione um arquivo .csv válido (arquivo escolhido: ${file.name}).');
     }
 
-    final separador = conteudo.contains(';') && !conteudo.contains(',') ? ';' : ',';
+    String conteudo = '';
+    if (file.path != null && file.path!.isNotEmpty) {
+      conteudo = await File(file.path!).readAsString(encoding: utf8);
+    } else if (file.bytes != null && file.bytes!.isNotEmpty) {
+      conteudo = utf8.decode(file.bytes!, allowMalformed: true);
+    } else {
+      throw Exception('Não foi possível ler o arquivo "${file.name}".');
+    }
+
+    conteudo = conteudo.replaceAll('\uFEFF', '').replaceAll('\r\n', '\n');
+    if (conteudo.trim().isEmpty) {
+      throw Exception('O arquivo CSV está vazio.');
+    }
+
+    final primeiraLinha = conteudo.split('\n').first;
+    final separador = primeiraLinha.contains(';') && !primeiraLinha.contains(',') ? ';' : ',';
+
     final linhas = const CsvToListConverter(eol: '\n').convert(
-      conteudo.replaceAll('\r\n', '\n'),
+      conteudo,
       fieldDelimiter: separador,
     );
 
     if (linhas.isEmpty) {
-      throw Exception('O arquivo CSV está vazio.');
+      throw Exception('O arquivo CSV não contém linhas válidas.');
     }
 
     int importados = 0;
@@ -75,27 +119,38 @@ class CsvBackupService {
     int erros = 0;
     final mensagens = <String>[];
 
-    // Se a primeira linha parecer cabeçalho, pula
-    final primeira = linhas.first.map((e) => e.toString().trim().toLowerCase()).toList();
-    final temCabecalho = primeira.contains('placa') || primeira.contains('cpf') || primeira.contains('nome');
+    final primeira = linhas.first.map((e) => _limparCelula(e).toLowerCase()).toList();
+    final temCabecalho = primeira.contains('placa') ||
+        primeira.contains('cpf') ||
+        primeira.contains('nome') ||
+        primeira.contains('modelo');
+
+    final Map<String, int> mapaColunas = {};
+    if (temCabecalho) {
+      for (int c = 0; c < primeira.length; c++) {
+        if (primeira[c].isNotEmpty) {
+          mapaColunas[primeira[c]] = c;
+        }
+      }
+    }
+
     final inicioIdx = temCabecalho ? 1 : 0;
 
     for (int i = inicioIdx; i < linhas.length; i++) {
       final row = linhas[i];
-      if (row.isEmpty || row.every((c) => c.toString().trim().isEmpty)) continue;
+      if (row.isEmpty || row.every((c) => _limparCelula(c).isEmpty)) continue;
 
       try {
         if (isVeiculo) {
-          if (row.length < 2) {
-            erros++;
-            mensagens.add('Linha ${i + 1}: dados insuficientes para veículo.');
-            continue;
-          }
+          final idCsv = _valorPorColuna(row, mapaColunas, ['id'], -1);
+          final placaRaw = _valorPorColuna(row, mapaColunas, ['placa'], 0);
+          final placa = Validators.normalizarPlaca(placaRaw);
 
-          final placa = Validators.normalizarPlaca(row[0].toString());
-          if (!Validators.validarPlaca(placa)) {
+          if (placa.isEmpty || !Validators.validarPlaca(placa)) {
             erros++;
-            mensagens.add('Linha ${i + 1}: placa inválida (${row[0]}).');
+            if (mensagens.length < 20) {
+              mensagens.add('Linha ${i + 1}: placa inválida ("$placaRaw").');
+            }
             continue;
           }
 
@@ -105,23 +160,37 @@ class CsvBackupService {
             continue;
           }
 
-          final modelo = row[1].toString().trim();
-          final ano = row.length > 2 ? (int.tryParse(row[2].toString().trim()) ?? DateTime.now().year) : DateTime.now().year;
-          final tipo = row.length > 3 && row[3].toString().trim().isNotEmpty ? row[3].toString().trim() : 'Caminhão';
-          final status = row.length > 4 && row[4].toString().trim().isNotEmpty ? row[4].toString().trim() : 'Ativo';
-          final vistoria = row.length > 5 && row[5].toString().trim().isNotEmpty
-              ? row[5].toString().trim()
+          final modeloRaw = _valorPorColuna(row, mapaColunas, ['modelo'], 1);
+          final anoRaw = _valorPorColuna(row, mapaColunas, ['ano'], 2);
+          final tipoRaw = _valorPorColuna(row, mapaColunas, ['tipo'], 3);
+          final statusRaw = _valorPorColuna(row, mapaColunas, ['status'], 4);
+          final vistoriaRaw = _valorPorColuna(
+            row,
+            mapaColunas,
+            ['data_vistoria', 'vistoria'],
+            5,
+          );
+          final tacografoRaw = _valorPorColuna(
+            row,
+            mapaColunas,
+            ['validade_tacografo', 'tacografo'],
+            6,
+          );
+
+          final ano = int.tryParse(anoRaw) ?? DateTime.now().year;
+          final tipo = tipoRaw.isNotEmpty ? tipoRaw : 'Outro';
+          final status = statusRaw.isNotEmpty ? statusRaw : 'Ativo';
+          final vistoria = vistoriaRaw.isNotEmpty
+              ? vistoriaRaw
               : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)));
-          final tacografo = row.length > 6 && row[6].toString().trim().isNotEmpty
-              ? row[6].toString().trim()
-              : null;
+          final tacografo = tacografoRaw.isNotEmpty ? tacografoRaw : null;
 
           final now = DateHelper.nowIsoTimestamp();
           await _veiculoRepo.salvar(
             VeiculoModel(
-              id: '',
+              id: idCsv,
               placa: placa,
-              modelo: modelo.isEmpty ? 'Veículo $placa' : modelo,
+              modelo: modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
               ano: ano,
               tipo: tipo,
               status: status,
@@ -133,17 +202,16 @@ class CsvBackupService {
           );
           importados++;
         } else {
-          if (row.length < 2) {
-            erros++;
-            mensagens.add('Linha ${i + 1}: dados insuficientes para motorista.');
-            continue;
-          }
+          final idCsv = _valorPorColuna(row, mapaColunas, ['id'], -1);
+          final nomeRaw = _valorPorColuna(row, mapaColunas, ['nome'], 0);
+          final cpfRaw = _valorPorColuna(row, mapaColunas, ['cpf'], 1);
+          final cpf = Validators.limparCpf(cpfRaw);
 
-          final nome = row[0].toString().trim();
-          final cpf = Validators.limparCpf(row[1].toString());
-          if (!Validators.validarCpf(cpf)) {
+          if (cpf.isEmpty || !Validators.validarCpf(cpf)) {
             erros++;
-            mensagens.add('Linha ${i + 1}: CPF inválido (${row[1]}).');
+            if (mensagens.length < 20) {
+              mensagens.add('Linha ${i + 1}: CPF inválido ("$cpfRaw").');
+            }
             continue;
           }
 
@@ -153,21 +221,40 @@ class CsvBackupService {
             continue;
           }
 
-          final telefone = row.length > 2 && row[2].toString().trim().isNotEmpty ? row[2].toString().trim() : '-';
-          final cat = row.length > 3 && row[3].toString().trim().isNotEmpty ? row[3].toString().trim().toUpperCase() : 'D';
-          final valCnh = row.length > 4 && row[4].toString().trim().isNotEmpty
-              ? row[4].toString().trim()
+          final telefoneRaw = _valorPorColuna(row, mapaColunas, ['telefone'], 2);
+          final catRaw = _valorPorColuna(
+            row,
+            mapaColunas,
+            ['categoria_cnh', 'categoria'],
+            3,
+          );
+          final valCnhRaw = _valorPorColuna(
+            row,
+            mapaColunas,
+            ['validade_cnh'],
+            4,
+          );
+          final valToxRaw = _valorPorColuna(
+            row,
+            mapaColunas,
+            ['validade_toxicologico', 'toxicologico'],
+            5,
+          );
+          final statusRaw = _valorPorColuna(row, mapaColunas, ['status'], 6);
+
+          final telefone = telefoneRaw.isNotEmpty ? telefoneRaw : '';
+          final cat = catRaw.isNotEmpty ? catRaw.toUpperCase() : 'D';
+          final valCnh = valCnhRaw.isNotEmpty
+              ? valCnhRaw
               : DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)));
-          final valTox = row.length > 5 && row[5].toString().trim().isNotEmpty
-              ? row[5].toString().trim()
-              : null;
-          final status = row.length > 6 && row[6].toString().trim().isNotEmpty ? row[6].toString().trim() : 'Ativo';
+          final valTox = valToxRaw.isNotEmpty ? valToxRaw : null;
+          final status = statusRaw.isNotEmpty ? statusRaw : 'Ativo';
 
           final now = DateHelper.nowIsoTimestamp();
           await _motoristaRepo.salvar(
             MotoristaModel(
-              id: '',
-              nome: nome.isEmpty ? 'Motorista $cpf' : nome,
+              id: idCsv,
+              nome: nomeRaw.isEmpty ? 'Motorista $cpf' : nomeRaw,
               cpf: cpf,
               telefone: telefone,
               categoriaCnh: cat,
@@ -182,7 +269,9 @@ class CsvBackupService {
         }
       } catch (e) {
         erros++;
-        mensagens.add('Linha ${i + 1}: ${e.toString().replaceFirst('Exception: ', '')}');
+        if (mensagens.length < 20) {
+          mensagens.add('Linha ${i + 1}: ${e.toString().replaceFirst('Exception: ', '')}');
+        }
       }
     }
 
