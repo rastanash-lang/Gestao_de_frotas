@@ -95,7 +95,7 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
     VeiculoModel veiculoAtual,
     List<MotoristaModel> motoristasAtivos,
   ) async {
-    final Map<String, String> outroVeiculoPorMotorista = {};
+    final outroVeiculoPorMotorista = {};
 
     for (final m in motoristasAtivos) {
       try {
@@ -334,6 +334,32 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
   }
 
   Future<void> _encerrarVinculo(VinculoModel vinculo) async {
+    final v = _veiculo;
+    final nomeMotorista = vinculo.nomeMotorista ?? 'este motorista';
+    final placaStr = v != null ? ' do veículo ${v.placa}' : '';
+
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmar encerramento de vínculo'),
+        content: Text(
+          'Deseja desfazer/encerrar o vínculo de $nomeMotorista$placaStr?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Encerrar vínculo'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
     try {
       await _vinculoRepo.encerrarVinculo(vinculo.id);
       _houveAlteracao = true;
@@ -443,9 +469,8 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.tonalIcon(
-                        onPressed: v.status == 'Ativo'
-                            ? _abrirDialogoVincular
-                            : null,
+                        onPressed:
+                            v.status == 'Ativo' ? _abrirDialogoVincular : null,
                         icon: const Icon(Icons.person_add),
                         label: const Text('Vincular'),
                       ),
