@@ -73,3 +73,12 @@ RN02: Bloqueio de vínculo para motorista com CNH ou Toxicológico vencido (ou d
 RN03: Atualização automática do status geral do tributo quando todas as parcelas forem quitadas.
 
 RN04: Tratamento de duplicados na importação conforme a política escolhida (Ignorar duplicados ou Atualizar existentes), com validação transacional.
+
+---
+
+## Histórico Consolidado de Requisitos
+
+* **RF-UX-VINC-LAYOUT:** A tela de detalhes do veículo deve manter o título e o cabeçalho de vínculos legíveis sem quebra letra a letra e exigir confirmação explícita antes de encerrar um vínculo ativo.
+* **RF-FIN-REL-ACESSO:** O módulo financeiro deve disponibilizar **Relatórios** na barra de filtros (ao lado de `Licenciamento`), permitindo gerar relatórios financeiro e de IPVA (agrupado por motorista), exportar em PDF/CSV e compartilhar por WhatsApp ou E-mail, além de confirmar alterações de pagamento e atualizar a tela imediatamente.
+* **RF-DASH-ALERTA-ACAO:** Os itens de **Próximos Vencimentos** no Dashboard devem ser clicáveis, exibindo detalhes e permitindo atualizar status/validade com recarga imediata do resumo.
+* **RF-MOT-DETALHE-STATUS:** A tela de motoristas deve permitir acessar os detalhes do motorista e alterar seu status (`Ativo` / `Inativo`) por meio de `MotoristaRepository`, exibindo aviso quando houver vínculo ativo.
