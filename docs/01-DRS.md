@@ -125,3 +125,7 @@ Seletor e Ação de Vínculo de Motorista (veiculo_detail_screen.dart): Adiciona
 Filtro Vinculados, Detalhes do Motorista e Dashboard (veiculos_screen.dart, motoristas_screen.dart, dashboard_screen.dart): Adicionado o filtro Vinculados na listagem de veículos, abertura de detalhes ao tocar no motorista e limpeza de layout nos cards/cabeçalho do Dashboard.
 
 RN04 na Importação e Relatórios (csv_backup_service.dart, relatorio_service.dart, import_export_screen.dart): Consolidada a opção do gestor entre ignorar duplicados ou atualizar registros existentes e adicionada a seção Relatórios (Financeiro e IPVA separado por motorista com exportação CSV).
+### Requisitos Atualizados — Confirmações, Atualização Financeira e Relatórios
+* **RF-VINC-CONFIRMACAO:** O encerramento de um vínculo ativo deve exigir confirmação explícita do usuário antes de persistir a alteração no banco, e a opção de vincular motorista deve permanecer visível e acessível para veículos ativos sem vínculo.
+* **RF-FIN-CONFIRMACAO-SYNC:** A alteração do status de pagamento de uma parcela deve solicitar confirmação prévia do usuário e atualizar imediatamente os indicadores do resumo financeiro e a listagem principal após a persistência.
+* **RF-REL-FIN-IPVA-CANAL:** O módulo financeiro deve disponibilizar a geração de **Relatório Financeiro** e **Relatório de IPVA** (com separação por motorista e filtro opcional por ano), permitindo exportar em **PDF** ou **CSV** e enviar por **WhatsApp** ou **E-mail**.
