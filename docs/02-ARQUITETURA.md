@@ -192,3 +192,8 @@ gestao_de_frotas/
             │   └── tributo_form_screen.dart
             └── config/
                 └── import_export_screen.dart
+
+                ### Camada de Apresentação e Serviços — Vínculos, Financeiro e Relatórios
+* **`lib/presentation/screens/veiculos/veiculo_detail_screen.dart`:** Gerencia a exibição do veículo, vínculos ativos, histórico e ações de vincular/encerrar vínculo com confirmação prévia via `AlertDialog` e recarregamento de estado local após alterações.
+* **`lib/presentation/screens/financeiro/financeiro_screen.dart`:** Coordena os cards de resumo financeiro, filtros de busca/status/tipo, confirmação para alteração de pagamento de parcelas, recarga imediata do estado a partir do `TributoRepository` e a seção de **Relatórios** embutida.
+* **`lib/core/services/relatorio_service.dart`:** Consulta `tributos`, `tributo_parcelas`, `veiculos`, `vinculos` e `motoristas` no SQLite via `DatabaseHelper`, agrupa o IPVA por motorista (priorizando vínculo ativo e recorrendo ao último vínculo) e exporta em **CSV** ou **PDF** para compartilhamento (incluindo fluxos de **WhatsApp** e **E-mail** via `share_plus`).
