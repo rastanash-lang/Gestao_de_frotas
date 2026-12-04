@@ -215,9 +215,9 @@ class RelatorioService {
     final parcelasRows = await db.query('tributo_parcelas');
     final motoristasPorVeiculo = tipo == TipoRelatorioFrota.ipva
         ? await _mapearMotoristasPorVeiculo(db)
-        : const <String, _InfoMotoristaVeiculo>{};
+        : <String, _InfoMotoristaVeiculo>{};
 
-    final Map<String, List>> parcelasPorTributo = {};
+    final parcelasPorTributo = <String, List>>{};
     for (final p in parcelasRows) {
       final tId = (p['tributo_id'] ?? '').toString();
       if (tId.isEmpty) continue;
@@ -360,7 +360,7 @@ class RelatorioService {
   List<GrupoIpvaMotorista> _agruparIpvaPorMotorista(
     List<ItemRelatorioTributo> itens,
   ) {
-    final Map<String, List<ItemRelatorioTributo>> porChave = {};
+    final porChave = <String, List<ItemRelatorioTributo>>{};
 
     for (final item in itens) {
       final chave = (item.motoristaId != null && item.motoristaId!.isNotEmpty)
