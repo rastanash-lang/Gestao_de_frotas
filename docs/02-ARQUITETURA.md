@@ -12,7 +12,7 @@ Banco de Dados Local: SQLite via sqflite + path.
 
 Notificações Locais: flutter_local_notifications + timezone (alertas programados nos marcos de 30, 15 e 7 dias).
 
-Manipulação de Arquivos (CSV/JSON/Backup): file_picker (FileType.any + verificação de extensão e leitura via path ou bytes), csv (parser UTF-8 com suporte a , e ;, remoção de BOM e normalização de null/NaN), path_provider e share_plus.
+Manipulação de Arquivos, Backup e Relatórios: file_picker (FileType.any + verificação de extensão e leitura via path ou bytes), csv (parser/exportador UTF-8 com suporte a , e ;, remoção de BOM e normalização de null/NaN), path_provider e share_plus.
 
 Formatação Regional: intl (datas DD/MM/AAAA na UI, YYYY-MM-DD / ISO-8601 na persistência e moeda R$ 0,00).
 
@@ -122,7 +122,7 @@ App Principal (lib/main.dart): define o título fixo 'Gestão de Frotas' no Adap
 
 Scaffold Mestre (AdaptiveScaffold):
 
-Exibe ícone de engrenagem (Icons.settings) para acessar a tela de Configurações / Importação e Backup.
+Exibe ícone de engrenagem (Icons.settings) para acessar a tela de Configurações / Importação e Backup / Relatórios.
 
 < 600dp (Celular): NavigationBar inferior.
 
@@ -130,15 +130,15 @@ Exibe ícone de engrenagem (Icons.settings) para acessar a tela de Configuraçõ
 
 Telas Principais:
 
-Dashboard (dashboard_screen.dart)
+Dashboard (dashboard_screen.dart) — layout reorganizado para evitar corte de cabeçalho e quebra estreita nos cards de vencimentos.
 
-Veículos (veiculos_screen.dart, veiculo_detail_screen.dart, veiculo_form_screen.dart) — com filtro Vinculados e sinalização de restrições no seletor de motoristas.
+Veículos (veiculos_screen.dart, veiculo_detail_screen.dart, veiculo_form_screen.dart) — com filtro Vinculados, ação visível de vincular motorista e sinalização de restrições no seletor.
 
 Motoristas (motoristas_screen.dart, motorista_form_screen.dart) — com máscara de CPF de 11 dígitos preservando o cursor e abertura de detalhes ao tocar no motorista.
 
 Financeiro / Tributos (financeiro_screen.dart, tributo_form_screen.dart)
 
-Importação e Backup / Configurações (import_export_screen.dart) — com seleção da política de duplicados (ImportDuplicatePolicy), importação inteligente CSV/JSON e backup/restauração JSON.
+Importação, Backup e Relatórios (import_export_screen.dart) — com seleção da política de duplicados (ImportDuplicatePolicy), importação inteligente CSV/JSON, backup/restauração JSON e seção Relatórios (Financeiro e IPVA por motorista com exportação CSV via RelatorioService).
 
 4. Árvore de Arquivos do Projeto
 
@@ -156,7 +156,8 @@ gestao_de_frotas/
     │   │   └── validators.dart
     │   └── services/
     │       ├── notification_service.dart
-    │       └── csv_backup_service.dart
+    │       ├── csv_backup_service.dart
+    │       └── relatorio_service.dart
     ├── data/
     │   ├── database/
     │   │   └── database_helper.dart
