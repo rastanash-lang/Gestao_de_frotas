@@ -407,6 +407,166 @@ class RelatorioService {
     return grupos;
   }
 
+  String _sanitizarPdf(String input) {
+    final semAcento = input
+        .replaceAll('á', 'a')
+        .replaceAll('à', 'a')
+        .replaceAll('ã', 'a')
+        .replaceAll('â', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('ê', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ô', 'o')
+        .replaceAll('õ', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ç', 'c')
+        .replaceAll('Á', 'A')
+        .replaceAll('À', 'A')
+        .replaceAll('Ã', 'A')
+        .replaceAll('Â', 'A')
+        .replaceAll('É', 'E')
+        .replaceAll('Ê', 'E')
+        .replaceAll('Í', 'I')
+        .replaceAll('Ó', 'O')
+        .replaceAll('Ô', 'O')
+        .replaceAll('Õ', 'O')
+        .replaceAll('Ú', 'U')
+        .replaceAll('Ç', 'C')
+        .replaceAll('•', '-')
+        .replaceAll('–', '-');
+    return semAcento
+        .replaceAll('\\', '\\\\')
+        .replaceAll('(', '\\(')
+        .replaceAll(')', '\\)')
+        .replaceAll(RegExp(r'[^\x20-\x7E]'), ' ');
+  }
+
+  List<int> _construirBytesPdfSimples(List<String> linhas) {
+    final streamBuf = StringBuffer();
+    streamBuf.writeln('BT');
+    streamBuf.writeln('/F1 10 Tf');
+    streamBuf.writeln('40 760 Td');
+    streamBuf.writeln('14 TL');
+
+    final limitadas = linhas.take(48).toList();
+    for (int i = 0; i < limitadas.length; i++) {
+      final safe = _sanitizarPdf(limitadas[i]);
+      if (i == 0) {
+        streamBuf.writeln('($safe) Tj');
+      } else {
+        streamBuf.writeln('T* ($safe) Tj');
+      }
+    }
+    streamBuf.writeln('ET');
+    final streamStr = streamBuf.toString();
+
+    final obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+    final obj2 = '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n';
+    final obj3 =
+        '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n';
+    final obj4 =
+        '4 0 obj\n<< /Length ${streamStr.length} >>\nstream\n$streamStr\nendstream\nendobj\n';
+    final obj5 =
+        '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
+
+    final header = '%PDF-1.4\n';
+    final offsets = <int>[0];
+    final body = StringBuffer(header);
+
+    for (final obj in [obj1, obj2, obj3, obj4, obj5]) {
+      offsets.add(body.length);
+      body.write(obj);
+    }
+
+    final xrefStart = body.length;
+    body.write('xref\n0 6\n');
+    body.write('0000000000 65535 f \n');
+    for (int i = 1; i < offsets.length; i++) {
+      final offStr = offsets[i].toString().padLeft(10, '0');
+      body.write('$offStr 00000 n \n');
+    }
+    body.write(
+      'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$xrefStart\n%%EOF\n',
+    );
+
+    return latin1.encode(body.toString());
+  }
+
+  Future<File> gerarArquivoPdf(RelatorioConsolidado relatorio) async {
+    final linhas = <String>[
+      relatorio.titulo,
+      'Total Geral: ${CurrencyHelper.formatar(relatorio.totalGeral)}',
+      'Pago: ${CurrencyHelper.formatar(relatorio.totalPago)} | A Pagar: ${CurrencyHelper.formatar(relatorio.totalAPagar)} | Vencido: ${CurrencyHelper.formatar(relatorio.totalVencido)}',
+      '------------------------------------------------------------',
+    ];
+
+    if (relatorio.tipo == TipoRelatorioFrota.ipva &&
+        relatorio.gruposPorMotorista.isNotEmpty) {
+      linhas.add('SEPARACAO POR MOTORISTA (IPVA):');
+      for (final g in relatorio.gruposPorMotorista) {
+        linhas.add(
+          'Motorista: ${g.motoristaNome} (${g.quantidadeVeiculosOuIpvas}) - Total: ${CurrencyHelper.formatar(g.totalGeral)}',
+        );
+        linhas.add(
+          '  Pago: ${CurrencyHelper.formatar(g.totalPago)} | A Pagar: ${CurrencyHelper.formatar(g.totalAPagar)} | Vencido: ${CurrencyHelper.formatar(g.totalVencido)}',
+        );
+        for (final it in g.itens) {
+          linhas.add(
+            '  - ${it.placa} (${it.anoExercicio}): Total ${CurrencyHelper.formatar(it.valorTotal)} | Pago ${CurrencyHelper.formatar(it.valorPago)}',
+          );
+        }
+      }
+    } else {
+      for (final it in relatorio.itens) {
+        linhas.add(
+          '${it.placa} | ${it.tipoTributo} (${it.anoExercicio}) | Total: ${CurrencyHelper.formatar(it.valorTotal)} | Pago: ${CurrencyHelper.formatar(it.valorPago)}',
+        );
+      }
+    }
+
+    final bytes = _construirBytesPdfSimples(linhas);
+    final prefixo = relatorio.tipo == TipoRelatorioFrota.ipva
+        ? 'relatorio_ipva'
+        : 'relatorio_financeiro';
+    final dir = await getTemporaryDirectory();
+    final arquivo = File(
+      '${dir.path}/${prefixo}_${DateTime.now().millisecondsSinceEpoch}.pdf',
+    );
+    await arquivo.writeAsBytes(bytes, flush: true);
+    return arquivo;
+  }
+
+  Future<void> exportarRelatorioPdf(RelatorioConsolidado relatorio) async {
+    final arquivo = await gerarArquivoPdf(relatorio);
+    await Share.shareXFiles(
+      [XFile(arquivo.path, mimeType: 'application/pdf')],
+      text: relatorio.titulo,
+      subject: relatorio.titulo,
+    );
+  }
+
+  Future<void> enviarRelatorioPorCanal(
+    RelatorioConsolidado relatorio, {
+    required String canal, // 'WhatsApp' ou 'E-mail'
+    bool incluirPdf = true,
+  }) async {
+    final cabecalhoCanal = 'Envio via $canal:\n${relatorio.textoResumo}';
+    if (incluirPdf) {
+      final arquivoPdf = await gerarArquivoPdf(relatorio);
+      await Share.shareXFiles(
+        [XFile(arquivoPdf.path, mimeType: 'application/pdf')],
+        text: cabecalhoCanal,
+        subject: relatorio.titulo,
+      );
+    } else {
+      await Share.share(
+        cabecalhoCanal,
+        subject: relatorio.titulo,
+      );
+    }
+  }
+
   exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
     final linhas = [
       [
