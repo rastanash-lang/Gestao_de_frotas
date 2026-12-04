@@ -38,17 +38,19 @@ Permitir vincular motoristas a veículos (suportando 1 titular ou múltiplos mot
 
 Manter histórico simples de vínculos (data início e data fim) para rastreabilidade.
 
-Sinalizar no seletor de motoristas ativos (na tela de detalhes do veículo) quando o motorista tiver CNH vencida, exame toxicológico vencido (categorias C, D e E) ou vínculo ativo em outro veículo.
+Disponibilizar ação visível para vincular motorista na tela de detalhes do veículo (quando o veículo estiver Ativo) e sinalizar no seletor de motoristas ativos quando o motorista tiver CNH vencida, exame toxicológico vencido (categorias C, D e E) ou vínculo ativo em outro veículo.
 
 Regra de Bloqueio: O sistema deve impedir o vínculo ativo de um motorista caso sua CNH ou Exame Toxicológico esteja vencido na data atual (ou demais regras de bloqueio do VinculoRepository), exibindo alerta explicativo e mantendo o bloqueio definitivo no VinculoRepository.
 
-RF04 — Controle Financeiro e Tributos (IPVA e Licenciamento)
+RF04 — Controle Financeiro, Tributos e Relatórios (IPVA)
 
 Permitir lançar tributos por veículo e ano-exercício (IPVA e Licenciamento).
 
 Suportar lançamento em Cota Única ou Parcelado (ex.: IPVA Parcela 1, Parcela 2, Parcela 3...), cada qual com sua própria data de vencimento, valor (R$) e status (Pendente, Pago, Atrasado).
 
 Permitir dar baixa rápida (marcar parcela/cota como Pago informando a data de pagamento).
+
+Permitir gerar Relatórios Financeiros e Relatórios de IPVA (com filtro opcional por ano de exercício, separação/agrupamento por motorista via vínculo ativo ou último vínculo e exportação em .csv).
 
 RF05 — Motor de Alertas (30, 15 e 7 dias) e Notificações
 
@@ -78,11 +80,11 @@ Disparar notificações locais nativas no celular/tablet do gestor nos marcos de
 
 RF06 — Dashboard Executivo do Gestor
 
-Tela inicial com resumo imediato:
+Tela inicial com resumo imediato e layout legível sem corte de cabeçalhos ou quebras estreitas:
 
 Contadores por cor do semáforo (Urgentes/Vencidos, Atenção, Em dia).
 
-Resumo financeiro do mês/ano (Total Pago vs. Total a Pagar de IPVA/Licenciamento).
+Resumo financeiro do mês/ano (Total Pago vs. Total a Pagar de IPVA/Licenciamento) e totais de frota/motoristas.
 
 Lista priorizada dos próximos vencimentos ordenados do mais urgente para o mais distante.
 
@@ -118,8 +120,8 @@ RN04: Na importação CSV/JSON, registros duplicados não criam duplicatas indev
 
 Campo de CPF (motorista_form_screen.dart): Reforçado o requisito de máscara 000.000.000-00, limite estrito de 11 dígitos e preservação do cursor durante a edição.
 
-Seletor de Vínculo de Motorista (veiculo_detail_screen.dart): Adicionada sinalização visual no seletor para CNH vencida, toxicológico vencido (categorias C, D e E) e vínculo ativo em outro veículo, preservando a validação/bloqueio definitivo em VinculoRepository.
+Seletor e Ação de Vínculo de Motorista (veiculo_detail_screen.dart): Adicionada ação visível para vincular motorista em veículos ativos, aviso quando o veículo não está ativo e sinalização visual no seletor para CNH vencida, toxicológico vencido (categorias C, D e E) e vínculo ativo em outro veículo, preservando a validação/bloqueio definitivo em VinculoRepository.
 
-Filtro Vinculados e Detalhes do Motorista (veiculos_screen.dart e motoristas_screen.dart): Adicionado o filtro Vinculados na listagem de veículos e a abertura de detalhes ao tocar no motorista.
+Filtro Vinculados, Detalhes do Motorista e Dashboard (veiculos_screen.dart, motoristas_screen.dart, dashboard_screen.dart): Adicionado o filtro Vinculados na listagem de veículos, abertura de detalhes ao tocar no motorista e limpeza de layout nos cards/cabeçalho do Dashboard.
 
-RN04 na Importação (csv_backup_service.dart e import_export_screen.dart): Consolidada a opção do gestor entre ignorar duplicados ou atualizar registros existentes, mantendo normalização com zero à esquerda e validação transacional de chaves estrangeiras.
+RN04 na Importação e Relatórios (csv_backup_service.dart, relatorio_service.dart, import_export_screen.dart): Consolidada a opção do gestor entre ignorar duplicados ou atualizar registros existentes e adicionada a seção Relatórios (Financeiro e IPVA separado por motorista com exportação CSV).
