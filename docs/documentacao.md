@@ -60,6 +60,25 @@ Avaliar aviso visual explícito ao selecionar datas de vencimento nos formulári
 
 4. De Onde Paramos
 
-Todas as alterações solicitadas (CPF, vínculo em VeiculoDetailScreen, filtro Vinculados em VeiculosScreen, detalhes ao tocar em MotoristasScreen, layout do DashboardScreen, RN04 em CsvBackupService e ImportExportScreen, e RelatorioService com seção Relatórios e separação de IPVA por motorista) foram geradas.
+Todas as alterações solicitadas (CPF, vínculo em VeiculoDetailScreen, filtro Vinculados em VeiculosScreen, detalhes ao tocar em MotoristasScreen, layout do DashboardScreen, RN04 em 
+CsvBackupService e ImportExportScreen, e RelatorioService com seção Relatórios e separação de IPVA por motorista) foram geradas.
+# Documentação do Projeto — Gestão de Frotas
+
+## Visão Geral
+O **Gestão de Frotas** é um aplicativo Flutter offline-first com persistência local em SQLite (`sqflite`) para controle de veículos, motoristas, vínculos operacionais, tributos/parcelas, alertas de vencimento, importação/backup e relatórios.
+
+## Funcionalidades Principais
+* **Dashboard e Alertas:** Resumo do semáforo de urgências (Crítico, Atenção e Em Dia), indicadores financeiros (Pago, A Pagar e Vencido), contadores de frota e lista de próximos vencimentos com sincronização de notificações locais.
+* **Veículos e Vínculos:** Cadastro e edição de veículos, filtros de listagem (incluindo `Vinculados`), visualização de validades (vistoria e tacógrafo), histórico de vínculos e fluxo de vinculação/encerramento de motoristas ativos, mantendo a validação definitiva no `VinculoRepository`.
+* **Motoristas:** Cadastro e listagem de motoristas com validação estrita de CPF, normalização com zero à esquerda, controle de CNH/toxicológico e modal/detalhes do motorista.
+* **Importação, Backup e RN04:** Importação inteligente de arquivos CSV/JSON com detecção automática de tabela, validação transacional e seletor da política de duplicados (`Ignorar duplicados` vs. `Atualizar existentes`), além de exportação e restauração de backup `.json`.
+* **Relatórios (Financeiro e IPVA):** Geração de relatórios financeiros consolidados e de IPVA (com filtro opcional por ano de exercício), agrupamento de IPVA por motorista (priorizando vínculo ativo e recorrendo ao último vínculo quando aplicável) e exportação em CSV com BOM UTF-8 via `share_plus`.
+
+## Arquivos Atualizados Recentemente
+* `lib/core/services/csv_backup_service.dart` — Suporte à RN04 (`ImportDuplicatePolicy`) em CSV e JSON.
+* `lib/presentation/screens/config/import_export_screen.dart` — Seletor da RN04, exibição de resultados e seção **Relatórios** (Financeiro e IPVA).
+* `lib/presentation/screens/veiculos/veiculo_detail_screen.dart` — Ação de vínculo acessível no estado vazio e aviso para veículos não ativos.
+* `lib/presentation/screens/dashboard/dashboard_screen.dart` — Ajuste de layout do resumo financeiro/frota e dos cards de vencimentos para evitar corte ou quebra estreita de texto.
+* `lib/core/services/relatorio_service.dart` — Consolidação financeira e de IPVA, separação por motorista e exportação CSV.
 
 Próximo passo imediato: Atualizar os arquivos no projeto, rodar flutter analyze --no-fatal-infos e testar os fluxos no aparelho/emulador, trazendo aqui qualquer eventual erro ou ajuste necessário.
