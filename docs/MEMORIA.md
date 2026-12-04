@@ -47,6 +47,8 @@ Quando o usuário iniciar um novo chat chamando esta skill e citando os arquivos
 - `lib/presentation/screens/financeiro/financeiro_screen.dart` e `lib/core/services/relatorio_service.dart`: confirmação de pagamento com recarga imediata, botão/chip de **Relatórios** ao lado de `Licenciamento`, relatórios financeiro e de IPVA por motorista, exportação PDF/CSV e compartilhamento por WhatsApp/E-mail — aplicado.
 - `lib/presentation/screens/dashboard/dashboard_screen.dart`: itens de **Próximos Vencimentos** clicáveis com detalhes e atualização de status/validade com recarga imediata — validado na compilação.
 - `lib/presentation/screens/motoristas/motoristas_screen.dart` e `lib/data/repositories/motorista_repository.dart`: tela/painel de detalhes, histórico de veículos, edição e alteração de status (`Ativo` / `Inativo`) via `MotoristaRepository.atualizar` com aviso quando há vínculo ativo — validado na compilação.
+- ### Ajuste de Duplicidade de Relatórios (`import_export_screen.dart`)
+- Removido o bloco e os métodos de geração/exportação de relatórios da tela `ImportExportScreen`, mantendo a geração e o compartilhamento de relatórios centralizados no módulo **Financeiro** (`FinanceiroScreen` + `RelatorioService`) e deixando a tela de backup/importação focada apenas em CSV/JSON.
 
 ### De Onde Paramos
 - As alterações de layout em `VeiculoDetailScreen`, itens clicáveis com atualização de status em `DashboardScreen`, detalhes e alteração de status em `MotoristasScreen` e relatórios no `FinanceiroScreen` foram aplicadas e o build/compilação obteve êxito.
