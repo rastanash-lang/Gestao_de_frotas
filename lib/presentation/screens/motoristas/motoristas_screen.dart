@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../core/utils/validators.dart';
+import '../../../data/database/database_helper.dart';
 import '../../../data/models/motorista_model.dart';
 import '../../../data/models/vinculo_model.dart';
 import '../../../data/repositories/motorista_repository.dart';
@@ -83,6 +84,75 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
     }
   }
 
+  Future<void> _alternarStatusMotorista(MotoristaModel m) async {
+    final novoStatus = m.status == 'Ativo' ? 'Inativo' : 'Ativo';
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Alterar status do motorista'),
+        content: Text(
+          'Deseja alterar o status de "${m.nome}" para "$novoStatus"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Marcar $novoStatus'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
+    final db = await DatabaseHelper.instance.database;
+    await db.update(
+      'motoristas',
+      {
+        'status': novoStatus,
+        'updated_at': DateHelper.nowIsoTimestamp(),
+        'sync_status': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [m.id],
+    );
+
+    await _carregar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Status de ${m.nome} atualizado para $novoStatus.')),
+    );
+  }
+
+  Future<void> _abrirTelaDetalhesMotorista(MotoristaModel m) async {
+    final hist = await _vinculoRepo.listarHistoricoDoMotorista(m.id);
+    if (!mounted) return;
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (detailCtx) => _MotoristaDetalhePage(
+          motorista: m,
+          historico: hist,
+          onEditar: () async {
+            Navigator.pop(detailCtx);
+            await _abrirFormulario(motorista: m);
+          },
+          onAlterarStatus: () async {
+            Navigator.pop(detailCtx);
+            await _alternarStatusMotorista(m);
+          },
+          onExcluir: () async {
+            Navigator.pop(detailCtx);
+            await _excluir(m);
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _excluir(MotoristaModel motorista) async {
     final confirmar = await showDialog<bool>(
       context: context,
@@ -123,17 +193,25 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
   }
 
   Widget _buildCardMotorista(MotoristaModel m, {bool selecionado = false}) {
+    final isTablet = MediaQuery.of(context).size.width >= 600;
+
     return Card(
-      color: selecionado ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35) : Colors.white,
+      color: selecionado
+          ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.35)
+          : Colors.white,
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () async {
-          final hist = await _vinculoRepo.listarHistoricoDoMotorista(m.id);
-          if (!mounted) return;
-          setState(() {
-            _selecionado = m;
-            _historicoSelecionado = hist;
-          });
+          if (isTablet) {
+            final hist = await _vinculoRepo.listarHistoricoDoMotorista(m.id);
+            if (!mounted) return;
+            setState(() {
+              _selecionado = m;
+              _historicoSelecionado = hist;
+            });
+          } else {
+            await _abrirTelaDetalhesMotorista(m);
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -145,7 +223,10 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                   Expanded(
                     child: Text(
                       m.nome,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   Chip(
@@ -154,12 +235,29 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                   ),
                   PopupMenuButton<String>(
                     onSelected: (acao) {
+                      if (acao == 'detalhes') _abrirTelaDetalhesMotorista(m);
+                      if (acao == 'status') _alternarStatusMotorista(m);
                       if (acao == 'editar') _abrirFormulario(motorista: m);
                       if (acao == 'excluir') _excluir(m);
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'editar', child: Text('Editar')),
-                      PopupMenuItem(value: 'excluir', child: Text('Excluir')),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'detalhes',
+                        child: Text('Detalhes'),
+                      ),
+                      PopupMenuItem(
+                        value: 'status',
+                        child: Text(
+                          m.status == 'Ativo'
+                              ? 'Marcar Inativo'
+                              : 'Marcar Ativo',
+                        ),
+                      ),
+                      const PopupMenuItem(value: 'editar', child: Text('Editar')),
+                      const PopupMenuItem(
+                        value: 'excluir',
+                        child: Text('Excluir'),
+                      ),
                     ],
                   ),
                 ],
@@ -202,8 +300,29 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 4),
-        Text('CPF: ${Validators.formatarCpf(m.cpf)} • Categoria ${m.categoriaCnh}'),
+        Text(
+          'CPF: ${Validators.formatarCpf(m.cpf)} • Categoria ${m.categoriaCnh}',
+        ),
         Text('Telefone: ${m.telefone} • Status: ${m.status}'),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => _abrirFormulario(motorista: m),
+              icon: const Icon(Icons.edit),
+              label: const Text('Editar'),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: () => _alternarStatusMotorista(m),
+              icon: const Icon(Icons.sync),
+              label: Text(
+                m.status == 'Ativo' ? 'Marcar Inativo' : 'Marcar Ativo',
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
         const Text(
           'Histórico de Veículos',
@@ -225,7 +344,9 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                   v.isAtivo ? Icons.local_shipping : Icons.history,
                   color: v.isAtivo ? Colors.green : Colors.grey,
                 ),
-                title: Text('${v.placaVeiculo ?? '-'} — ${v.modeloVeiculo ?? ''}'),
+                title: Text(
+                  '${v.placaVeiculo ?? '-'} — ${v.modeloVeiculo ?? ''}',
+                ),
                 subtitle: Text(
                   v.isAtivo
                       ? 'Ativo desde ${DateHelper.isoParaBr(v.dataInicio)}'
@@ -235,7 +356,9 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                   v.isAtivo ? 'ATIVO' : 'ENCERRADO',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: v.isAtivo ? Colors.green.shade800 : Colors.grey.shade600,
+                    color: v.isAtivo
+                        ? Colors.green.shade800
+                        : Colors.grey.shade600,
                   ),
                 ),
               ),
@@ -306,7 +429,8 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                                   itemCount: _motoristas.length,
                                   itemBuilder: (_, i) => _buildCardMotorista(
                                     _motoristas[i],
-                                    selecionado: _selecionado?.id == _motoristas[i].id,
+                                    selecionado:
+                                        _selecionado?.id == _motoristas[i].id,
                                   ),
                                 ),
                               ),
@@ -322,7 +446,8 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
                         : ListView.builder(
                             padding: const EdgeInsets.all(12),
                             itemCount: _motoristas.length,
-                            itemBuilder: (_, i) => _buildCardMotorista(_motoristas[i]),
+                            itemBuilder: (_, i) =>
+                                _buildCardMotorista(_motoristas[i]),
                           ),
           ),
         ],
@@ -331,6 +456,145 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
         onPressed: () => _abrirFormulario(),
         icon: const Icon(Icons.person_add),
         label: const Text('Motorista'),
+      ),
+    );
+  }
+}
+
+class _MotoristaDetalhePage extends StatelessWidget {
+  final MotoristaModel motorista;
+  final List<VinculoModel> historico;
+  final VoidCallback onEditar;
+  final VoidCallback onAlterarStatus;
+  final VoidCallback onExcluir;
+
+  const _MotoristaDetalhePage({
+    required this.motorista,
+    required this.historico,
+    required this.onEditar,
+    required this.onAlterarStatus,
+    required this.onExcluir,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(motorista.nome),
+        actions: [
+          IconButton(
+            tooltip: 'Editar',
+            icon: const Icon(Icons.edit),
+            onPressed: onEditar,
+          ),
+          IconButton(
+            tooltip: 'Excluir',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: onExcluir,
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    motorista.nome,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'CPF: ${Validators.formatarCpf(motorista.cpf)} • Categoria ${motorista.categoriaCnh}',
+                  ),
+                  Text(
+                    'Telefone: ${motorista.telefone} • Status: ${motorista.status}',
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      SemaforoBadge(
+                        dataIso: motorista.validadeCnh,
+                        rotuloCustomizado:
+                            'CNH: ${DateHelper.isoParaBr(motorista.validadeCnh)} (${DateHelper.textoPrazo(motorista.validadeCnh)})',
+                      ),
+                      if (motorista.exigeToxicologico &&
+                          motorista.validadeToxicologico != null)
+                        SemaforoBadge(
+                          dataIso: motorista.validadeToxicologico!,
+                          rotuloCustomizado:
+                              'Tox.: ${DateHelper.isoParaBr(motorista.validadeToxicologico)} (${DateHelper.textoPrazo(motorista.validadeToxicologico!)})',
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      onPressed: onAlterarStatus,
+                      icon: const Icon(Icons.sync),
+                      label: Text(
+                        motorista.status == 'Ativo'
+                            ? 'Marcar como Inativo'
+                            : 'Marcar como Ativo',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Histórico de Veículos',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          if (historico.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Nenhum vínculo registrado para este motorista.'),
+              ),
+            )
+          else
+            ...historico.map(
+              (v) => Card(
+                child: ListTile(
+                  leading: Icon(
+                    v.isAtivo ? Icons.local_shipping : Icons.history,
+                    color: v.isAtivo ? Colors.green : Colors.grey,
+                  ),
+                  title: Text(
+                    '${v.placaVeiculo ?? '-'} — ${v.modeloVeiculo ?? ''}',
+                  ),
+                  subtitle: Text(
+                    v.isAtivo
+                        ? 'Ativo desde ${DateHelper.isoParaBr(v.dataInicio)}'
+                        : 'De ${DateHelper.isoParaBr(v.dataInicio)} até ${DateHelper.isoParaBr(v.dataFim)}',
+                  ),
+                  trailing: Text(
+                    v.isAtivo ? 'ATIVO' : 'ENCERRADO',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: v.isAtivo
+                          ? Colors.green.shade800
+                          : Colors.grey.shade600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
