@@ -182,3 +182,13 @@ gestao_de_frotas/
             │   └── tributo_form_screen.dart
             └── config/
                 └── import_export_screen.dart
+
+
+---
+
+## Histórico Consolidado de Atualizações Arquiteturais
+
+* **`lib/presentation/screens/veiculos/veiculo_detail_screen.dart`:** Organiza o cabeçalho de vínculos com `Wrap`, mantém o fluxo de vínculo disponível para veículos `Ativo` e condiciona o encerramento de vínculos à confirmação do usuário antes de chamar `VinculoRepository.encerrarVinculo`.
+* **`lib/presentation/screens/financeiro/financeiro_screen.dart` e `lib/core/services/relatorio_service.dart`:** Expõem o gatilho de relatórios na barra de filtros (ao lado de `Licenciamento`), consultam `tributos`, `tributo_parcelas`, `veiculos`, `vinculos` e `motoristas` via SQLite, consolidam IPVA por motorista e exportam em PDF/CSV com compartilhamento via `share_plus` (WhatsApp e E-mail).
+* **`lib/presentation/screens/dashboard/dashboard_screen.dart`:** Associa cada `AlertaItemModel` (`cnh`, `toxicologico`, `vistoria`, `tacografo`, `tributo`) a ações de atualização de status/validade, disparando recarregamento do resumo (`DashboardRepository.carregarResumo`) e callback `onAtualizarTudo`.
+* **`lib/presentation/screens/motoristas/motoristas_screen.dart` e `lib/data/repositories/motorista_repository.dart`:** Encapsulam a mudança de status de `MotoristaModel` em `MotoristaRepository.atualizar` (com atualização de `updated_at` e `sync_status`), verificam vínculos ativos ao inativar e integram visualização de detalhes e histórico de veículos.
