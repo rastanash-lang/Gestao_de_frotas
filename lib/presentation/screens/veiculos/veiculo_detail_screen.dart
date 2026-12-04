@@ -91,88 +91,48 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
     }
   }
 
-  DateTime? _parseData(String? iso) {
-    if (iso == null || iso.trim().isEmpty) return null;
-    return DateTime.tryParse(iso);
-  }
-
-  bool _estaVencida(String? iso) {
-    final data = _parseData(iso);
-    if (data == null) return false;
-    final hoje = DateTime.now();
-    final diaData = DateTime(data.year, data.month, data.day);
-    final diaHoje = DateTime(hoje.year, hoje.month, hoje.day);
-    return diaData.isBefore(diaHoje);
-  }
-
-  bool _exigeToxicologico(String categoriaCnh) {
-    final cat = categoriaCnh.trim().toUpperCase();
-    return cat == 'C' || cat == 'D' || cat == 'E';
-  }
-
   Future<List<_MotoristaSeletorItem>> _montarItensSeletor(
     VeiculoModel veiculoAtual,
     List<MotoristaModel> motoristasAtivos,
   ) async {
-    final Map<String, VinculoModel> vinculoAtivoPorMotorista = {};
+    final Map<String, String> outroVeiculoPorMotorista = {};
 
     for (final m in motoristasAtivos) {
       try {
-        final ativosMotorista = await _vinculoRepo.listarAtivosDoMotorista(m.id);
-        final emOutroVeiculo = ativosMotorista.firstWhere(
+        final historico = await _vinculoRepo.listarHistoricoDoMotorista(m.id);
+        final emOutroVeiculo = historico.firstWhere(
           (v) => v.isAtivo && v.veiculoId != veiculoAtual.id,
         );
-        vinculoAtivoPorMotorista[m.id] = emOutroVeiculo;
+
+        final placa = emOutroVeiculo.placaVeiculo;
+        final modelo = emOutroVeiculo.modeloVeiculo;
+        if (placa != null && placa.isNotEmpty) {
+          outroVeiculoPorMotorista[m.id] =
+              (modelo != null && modelo.isNotEmpty) ? '$placa • $modelo' : placa;
+        } else {
+          outroVeiculoPorMotorista[m.id] = emOutroVeiculo.veiculoId;
+        }
       } on StateError {
         // Sem vínculo ativo em outro veículo
       } catch (_) {
-        // O bloqueio oficial continua garantido no VinculoRepository.criarVinculo.
+        // O bloqueio definitivo continua garantido no VinculoRepository.
       }
-    }
-
-    final Map<String, VeiculoModel> cacheVeiculos = {};
-
-    Future<String?> resolverDescricaoOutroVeiculo(VinculoModel vinculo) async {
-      final outroId = vinculo.veiculoId;
-      if (outroId.isEmpty) return 'outro veículo';
-
-      if (cacheVeiculos.containsKey(outroId)) {
-        final v = cacheVeiculos[outroId];
-        return v != null ? '${v.placa} • ${v.modelo}' : outroId;
-      }
-
-      try {
-        final v = await _veiculoRepo.buscarPorId(outroId);
-        cacheVeiculos[outroId] = v;
-        if (v != null) {
-          return '${v.placa} • ${v.modelo}';
-        }
-      } catch (_) {
-        cacheVeiculos[outroId] = null;
-      }
-      return outroId;
     }
 
     final itens = <_MotoristaSeletorItem>[];
     for (final m in motoristasAtivos) {
-      final cnhVencida = _estaVencida(m.validadeCnh);
-      final exigeTox = _exigeToxicologico(m.categoriaCnh);
-      final toxVencido = exigeTox &&
+      final cnhVencida = DateHelper.estaVencido(m.validadeCnh);
+      final toxVencido = m.exigeToxicologico &&
           (m.validadeToxicologico == null ||
               m.validadeToxicologico!.trim().isEmpty ||
-              _estaVencida(m.validadeToxicologico));
-
-      final vinculoOutro = vinculoAtivoPorMotorista[m.id];
-      final outroDesc = vinculoOutro != null
-          ? await resolverDescricaoOutroVeiculo(vinculoOutro)
-          : null;
+              DateHelper.estaVencido(m.validadeToxicologico));
 
       itens.add(
         _MotoristaSeletorItem(
           motorista: m,
           cnhVencida: cnhVencida,
           toxicologicoVencido: toxVencido,
-          outroVeiculoDescricao: outroDesc,
+          outroVeiculoDescricao: outroVeiculoPorMotorista[m.id],
         ),
       );
     }
