@@ -6,27 +6,27 @@ Arquitetura de Software e Banco de Dados — Gestão de Frotas
 
 Framework e Linguagem: Flutter (Channel Stable) + Dart 3+ com Material 3.
 
-Alvo de Compilação: Android Nativo (.apk) compilado via GitHub Actions (build-apk.yml), responsivo para Celular (< 600dp) e Tablet (>= 600dp).
+Alvo de Compilação: Android Nativo (.apk) compilado via GitHub Actions (.github/workflows/build-apk.yml), responsivo para Celular (< 600dp) e Tablet (>= 600dp).
 
-Banco de Dados Local: SQLite via sqflite + path.
+Banco de Dados Local: SQLite via sqflite + path (PRAGMA foreign_keys = ON).
 
 Notificações Locais: flutter_local_notifications + timezone (alertas programados nos marcos de 30, 15 e 7 dias).
 
-Manipulação de Arquivos, Backup e Relatórios: file_picker (FileType.any + verificação de extensão e leitura via path ou bytes), csv (parser/exportador UTF-8 com suporte a , e ;, remoção de BOM e normalização de null/NaN), path_provider e share_plus.
+Manipulação de Arquivos, Backup e Relatórios: file_picker, csv, path_provider e share_plus (suporte a exportação CSV e PDF e compartilhamento de resumo/anexos para canais como WhatsApp e E-mail).
 
 Formatação Regional: intl (datas DD/MM/AAAA na UI, YYYY-MM-DD / ISO-8601 na persistência e moeda R$ 0,00).
 
 2. Modelagem do Banco de Dados (SQLite)
 
-Todas as tabelas incluem colunas de auditoria e sincronização (created_at, updated_at, sync_status) para permitir futura integração com nuvem (Supabase/REST) e perfil de motorista sem refatorar o esquema local.
+Todas as tabelas incluem colunas de controle e sincronização (created_at, updated_at, sync_status) para suportar evolução futura sem quebra do esquema local.
 
 Tabelas e Relacionamentos
 
 veiculos
 
-id (TEXT PK — UUID v4; preservado quando fornecido na importação para manter integridade com vínculos/tributos)
+id (TEXT PK — UUID v4)
 
-placa (TEXT UNIQUE NOT NULL — formato AAA0000 ou AAA0A00 em maiúsculo)
+placa (TEXT UNIQUE NOT NULL — formato antigo ou Mercosul em maiúsculo)
 
 modelo (TEXT NOT NULL)
 
@@ -44,17 +44,17 @@ created_at, updated_at (TEXT NOT NULL), sync_status (INTEGER DEFAULT 0)
 
 motoristas
 
-id (TEXT PK — UUID v4; preservado quando fornecido na importação)
+id (TEXT PK — UUID v4)
 
 nome (TEXT NOT NULL)
 
 cpf (TEXT UNIQUE NOT NULL — 11 dígitos numéricos)
 
-telefone (TEXT — pode ser vazio/nulo na importação higienizada; verificar regra NOT NULL no banco)
+telefone (TEXT)
 
 categoria_cnh (TEXT NOT NULL — A, B, AB, C, D, E)
 
-validade_cnh (TEXT — ISO-8601 YYYY-MM-DD; pode ser nulo em registros importados incompletos)
+validade_cnh (TEXT — ISO-8601 YYYY-MM-DD)
 
 validade_toxicologico (TEXT NULL — ISO-8601 YYYY-MM-DD, obrigatório para categorias C, D e E)
 
@@ -116,29 +116,19 @@ status (TEXT NOT NULL — Pendente, Pago, Atrasado)
 
 created_at, updated_at (TEXT NOT NULL), sync_status (INTEGER DEFAULT 0)
 
-3. Mapa de Telas, Navegação e Arquitetura Responsiva
+3. Mapa de Telas, Navegação e Camadas Principais
 
-App Principal (lib/main.dart): define o título fixo 'Gestão de Frotas' no AdaptiveScaffold, alterna os destinos (Dashboard, Veículos, Motoristas, Financeiro) e abre ImportExportScreen ao acionar o ícone de configurações.
+App Principal (lib/main.dart): define o título 'Gestão de Frotas' no AdaptiveScaffold, alterna as abas principais (Dashboard, Veículos, Motoristas, Financeiro), abre ImportExportScreen pelas configurações e dispara recargas coordenadas via _versaoRecarga.
 
-Scaffold Mestre (AdaptiveScaffold):
+Dashboard (lib/presentation/screens/dashboard/dashboard_screen.dart): exibe resumo do semáforo, indicadores financeiros, totais de frota e próximos vencimentos.
 
-Exibe ícone de engrenagem (Icons.settings) para acessar a tela de Configurações / Importação e Backup / Relatórios.
+Veículos e Vínculos (lib/presentation/screens/veiculos/veiculos_screen.dart, lib/presentation/screens/veiculo_detail_screen.dart, lib/presentation/screens/veiculo_form_screen.dart, lib/data/repositories/vinculo_repository.dart): gerencia cadastro, filtro Vinculados, ação para vincular motorista em veículos ativos (mesmo sem vínculo ativo prévio), sinalização de restrições no seletor e confirmação prévia ao encerrar vínculo.
 
-< 600dp (Celular): NavigationBar inferior.
+Motoristas (lib/presentation/screens/motoristas/motoristas_screen.dart, lib/presentation/screens/motorista_form_screen.dart): gerencia cadastro com máscara/validação de CPF e abertura de detalhes/histórico ao tocar no motorista.
 
->= 600dp (Tablet): NavigationRail lateral permanente e visualização dividida.
+Financeiro e Relatórios (lib/presentation/screens/financeiro/financeiro_screen.dart, lib/presentation/screens/financeiro/tributo_form_screen.dart, lib/data/repositories/tributo_repository.dart, lib/core/services/relatorio_service.dart): gerencia parcelas, confirmação ao marcar como pago ou desfazer pagamento, atualização imediata da tela via _carregar(), geração de relatórios financeiros e de IPVA (separados por motorista), exportação em PDF/CSV e envio por WhatsApp e E-mail.
 
-Telas Principais:
-
-Dashboard (dashboard_screen.dart) — layout reorganizado para evitar corte de cabeçalho e quebra estreita nos cards de vencimentos.
-
-Veículos (veiculos_screen.dart, veiculo_detail_screen.dart, veiculo_form_screen.dart) — com filtro Vinculados, ação visível de vincular motorista e sinalização de restrições no seletor.
-
-Motoristas (motoristas_screen.dart, motorista_form_screen.dart) — com máscara de CPF de 11 dígitos preservando o cursor e abertura de detalhes ao tocar no motorista.
-
-Financeiro / Tributos (financeiro_screen.dart, tributo_form_screen.dart)
-
-Importação, Backup e Relatórios (import_export_screen.dart) — com seleção da política de duplicados (ImportDuplicatePolicy), importação inteligente CSV/JSON, backup/restauração JSON e seção Relatórios (Financeiro e IPVA por motorista com exportação CSV via RelatorioService).
+Importação e Backup (lib/presentation/screens/config/import_export_screen.dart, lib/core/services/csv_backup_service.dart): gerencia importação CSV/JSON com detecção automática, política de duplicados (ImportDuplicatePolicy) e backup/restauração JSON.
 
 4. Árvore de Arquivos do Projeto
 
@@ -192,8 +182,3 @@ gestao_de_frotas/
             │   └── tributo_form_screen.dart
             └── config/
                 └── import_export_screen.dart
-
-                ### Camada de Apresentação e Serviços — Vínculos, Financeiro e Relatórios
-* **`lib/presentation/screens/veiculos/veiculo_detail_screen.dart`:** Gerencia a exibição do veículo, vínculos ativos, histórico e ações de vincular/encerrar vínculo com confirmação prévia via `AlertDialog` e recarregamento de estado local após alterações.
-* **`lib/presentation/screens/financeiro/financeiro_screen.dart`:** Coordena os cards de resumo financeiro, filtros de busca/status/tipo, confirmação para alteração de pagamento de parcelas, recarga imediata do estado a partir do `TributoRepository` e a seção de **Relatórios** embutida.
-* **`lib/core/services/relatorio_service.dart`:** Consulta `tributos`, `tributo_parcelas`, `veiculos`, `vinculos` e `motoristas` no SQLite via `DatabaseHelper`, agrupa o IPVA por motorista (priorizando vínculo ativo e recorrendo ao último vínculo) e exporta em **CSV** ou **PDF** para compartilhamento (incluindo fluxos de **WhatsApp** e **E-mail** via `share_plus`).
