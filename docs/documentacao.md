@@ -57,3 +57,22 @@ Validar o comportamento de exportação PDF e compartilhamento em diferentes apa
 As alterações de vínculos (ação acessível sem vínculo ativo e confirmação ao encerrar), financeiro (confirmação ao marcar como pago, recarga imediata e seção de Relatórios com PDF, WhatsApp, E-mail e CSV) e correções em relatorio_service.dart foram estruturadas.
 
 Próximo passo imediato: Atualizar os arquivos no repositório, acompanhar a execução no GitHub Actions (flutter analyze --no-fatal-infos e build do .apk) e testar os fluxos de vínculo, pagamento financeiro e geração/envio de relatórios.
+---
+
+## Histórico Consolidado de Atualizações
+
+### Vínculos e Detalhes do Veículo (`VeiculoDetailScreen`)
+* Correção do layout do cabeçalho da seção de motoristas vinculados com `Wrap` e truncamento seguro no título da `AppBar` (`maxLines: 1`, `overflow: TextOverflow.ellipsis`), evitando quebra vertical letra a letra ou estouro horizontal.
+* Manutenção da ação de vincular motorista quando o veículo está `Ativo` (inclusive sem vínculo ativo no momento) e exigência de confirmação explícita (`AlertDialog`) ao encerrar/desfazer um vínculo ativo.
+
+### Fluxo Financeiro e Relatórios (`FinanceiroScreen` e `RelatorioService`)
+* Confirmação antes de marcar uma parcela como `Pago` ou desfazer o pagamento, com recarregamento imediato (`_carregar()`) dos cards de resumo (`Pago`, `A Pagar` e `Vencido`) e da lista de parcelas.
+* Posicionamento da ação **Relatórios** ao lado do filtro `Licenciamento`, abrindo modal com filtro opcional por ano de exercício e geração de **Relatório Financeiro** e **Relatório de IPVA** (separado por motorista).
+* Exportação em **PDF** e **CSV**, com compartilhamento via **WhatsApp** e **E-mail** (incluindo resumo e anexo PDF).
+
+### Dashboard Interativo (`DashboardScreen`)
+* Itens de **Próximos Vencimentos** clicáveis (`InkWell`) que abrem bottom sheet de detalhes com atualização de status/validade (marcar parcela pendente de tributo como `Pago` via `TributoRepository` ou atualizar data de CNH, toxicológico, vistoria ou tacógrafo via `showDatePicker`) e recarga imediata do dashboard.
+
+### Detalhes e Status de Motoristas (`MotoristasScreen` e `MotoristaRepository`)
+* Tela de detalhes do motorista (`_MotoristaDetalhePage`) em telas menores exibindo dados cadastrais, semáforo de validades, histórico de veículos, edição e alteração de status (`Ativo` / `Inativo`).
+* Atualização de status centralizada em `MotoristaRepository.atualizar` (atualizando `updated_at` e `sync_status`), com aviso prévio caso o motorista possua vínculo ativo em veículo.
