@@ -333,7 +333,7 @@ class RelatorioService {
       buffer.writeln('Motoristas no IPVA: ${gruposPorMotorista.length}');
       for (final g in gruposPorMotorista) {
         buffer.writeln(
-          '- ${g.motoristaNome}:${CurrencyHelper.formatar(g.totalGeral)} '
+          '- ${g.motoristaNome}: ${CurrencyHelper.formatar(g.totalGeral)} '
           '(Pago: ${CurrencyHelper.formatar(g.totalPago)} | '
           'A pagar: ${CurrencyHelper.formatar(g.totalAPagar)} | '
           'Vencido: ${CurrencyHelper.formatar(g.totalVencido)})',
@@ -449,3 +449,19 @@ class RelatorioService {
     ];
 
     final csvConteudo = const ListToCsvConverter().convert(linhas);
+    final prefixo = relatorio.tipo == TipoRelatorioFrota.ipva
+        ? 'relatorio_ipva'
+        : 'relatorio_financeiro';
+    final nomeArquivo =
+        '${prefixo}_${DateTime.now().millisecondsSinceEpoch}.csv';
+
+    final dir = await getTemporaryDirectory();
+    final arquivo = File('${dir.path}/$nomeArquivo');
+    await arquivo.writeAsString('\uFEFF$csvConteudo', encoding: utf8);
+
+    await Share.shareXFiles(
+      [XFile(arquivo.path)],
+      text: relatorio.titulo,
+    );
+  }
+}
