@@ -4,7 +4,7 @@ Documentação Operacional e Memória do Projeto — Gestão de Frotas (document
 
 1. Visão Geral do Estado Atual
 
-O aplicativo Gestão de Frotas é um sistema offline-first em Flutter/Dart (Material 3) com banco SQLite local (PRAGMA foreign_keys = ON e 5 tabelas: veiculos, motoristas, vinculos, tributos, tributo_parcelas), navegação responsiva entre celular (< 600dp) e tablet (>= 600dp), tela de Configurações / Importação e Backup acessada via Icons.settings na AppBar, e recarga de abas via _versaoRecarga.
+O aplicativo Gestão de Frotas é um sistema offline-first em Flutter/Dart (Material 3) com banco SQLite local (PRAGMA foreign_keys = ON e 5 tabelas: veiculos, motoristas, vinculos, tributos, tributo_parcelas), navegação responsiva entre celular (< 600dp) e tablet (>= 600dp), tela de Configurações / Importação e Backup / Relatórios acessada via Icons.settings na AppBar, e recarga de abas via _versaoRecarga.
 
 2. Alterações Implementadas e Validadas
 
@@ -18,7 +18,7 @@ Detalhes do Veículo e Vínculo de Motoristas (lib/presentation/screens/veiculos
 
 Alinhamento com VinculoRepository.listarHistoricoDoMotorista(motorista.id), DateHelper.estaVencido e motorista.exigeToxicologico, tipando corretamente Map<String, VeiculoModel?> e sinalizando visualmente no seletor quando o motorista possui CNH vencida, toxicológico vencido (categorias C, D e E) ou vínculo ativo em outro veículo.
 
-A validação e o bloqueio definitivos permanecem centralizados em VinculoRepository.validarNovoVinculo e VinculoRepository.criarVinculo.
+Adicionado botão direto no card vazio para vincular motorista quando o veículo está Ativo, aviso quando o veículo não está Ativo, mantendo a validação e o bloqueio definitivos em VinculoRepository.
 
 Filtro de Veículos Vinculados (lib/presentation/screens/veiculos/veiculos_screen.dart):
 
@@ -28,6 +28,10 @@ Detalhes do Motorista (lib/presentation/screens/motoristas/motoristas_screen.dar
 
 Adicionada abertura dos detalhes do motorista ao tocar no item da lista, exibindo CPF formatado, telefone, categoria CNH, status, semáforos de validade (CNH e toxicológico) e histórico de vínculos, com atalho de edição.
 
+Limpeza Visual do Dashboard (lib/presentation/screens/dashboard/dashboard_screen.dart):
+
+Corrigido o corte horizontal no cabeçalho de Resumo Financeiro e Frota e ajustados os cards de Próximos Vencimentos com SemaforoBadge abaixo do subtítulo para evitar quebras estreitas de texto.
+
 RN04 — Política de Duplicados na Importação (lib/core/services/csv_backup_service.dart e lib/presentation/screens/config/import_export_screen.dart):
 
 Adicionado ImportDuplicatePolicy (ignoreDuplicates e updateExisting) em importarArquivoInteligente e restaurarBackupJson, além de atualizadosDuplicados em ResultadoImportacaoCsv.
@@ -36,9 +40,15 @@ Mantidas a normalização com zero à esquerda, a checagem de chaves estrangeira
 
 Na UI (ImportExportScreen), adicionado seletor da política de duplicados (RN04) e exibição de Duplicados atualizados no relatório da operação.
 
+Relatórios Financeiro e de IPVA por Motorista (lib/core/services/relatorio_service.dart e lib/presentation/screens/config/import_export_screen.dart):
+
+Criado RelatorioService (TipoRelatorioFrota.financeiroGeral e TipoRelatorioFrota.ipva) com agrupamento de IPVA por motorista (GrupoIpvaMotorista — vínculo ativo ou último vínculo) e exportação CSV via share_plus.
+
+Adicionada a seção Relatórios na ImportExportScreen com filtro opcional por ano, botões Relatório Financeiro e Relatório de IPVA, resumo por motorista e exportação CSV.
+
 3. Status de Compilação, Avisos e Pendências
 
-Compilação / Análise: Erros de compilação identificados em veiculo_detail_screen.dart e veiculos_screen.dart foram tratados; restam avisos info (deprecated_member_use) relacionados a package:flutter/material.dart (após v3.47.0-0.0.pre indicando package:material_ui/material_ui.dart) e groupValue/onChanged em radio buttons (após v3.32.0-0.0.pre indicando RadioGroup), tratados como não bloqueantes (--no-fatal-infos) para priorizar a estabilidade funcional.
+Compilação / Análise: Erros de compilação identificados em veiculo_detail_screen.dart e veiculos_screen.dart foram tratados; restam avisos info (deprecated_member_use) relacionados a package:flutter/material.dart e groupValue/onChanged em radio buttons, tratados como não bloqueantes (--no-fatal-infos) para priorizar a estabilidade funcional.
 
 Pontos da auditoria ainda em aberto para evolução:
 
@@ -50,6 +60,6 @@ Avaliar aviso visual explícito ao selecionar datas de vencimento nos formulári
 
 4. De Onde Paramos
 
-As alterações de CPF, vínculo em VeiculoDetailScreen, filtro Vinculados em VeiculosScreen, detalhes ao tocar em MotoristasScreen e política RN04 em CsvBackupService e ImportExportScreen foram geradas/integradas.
+Todas as alterações solicitadas (CPF, vínculo em VeiculoDetailScreen, filtro Vinculados em VeiculosScreen, detalhes ao tocar em MotoristasScreen, layout do DashboardScreen, RN04 em CsvBackupService e ImportExportScreen, e RelatorioService com seção Relatórios e separação de IPVA por motorista) foram geradas.
 
-Próximo passo imediato: Rodar flutter analyze --no-fatal-infos e testar os fluxos no aparelho/emulador (filtro Vinculados, vínculo com alertas, detalhes do motorista e importação com Ignorar duplicados vs. Atualizar existentes), trazendo aqui qualquer eventual erro ou ajuste necessário.
+Próximo passo imediato: Atualizar os arquivos no projeto, rodar flutter analyze --no-fatal-infos e testar os fluxos no aparelho/emulador, trazendo aqui qualquer eventual erro ou ajuste necessário.
