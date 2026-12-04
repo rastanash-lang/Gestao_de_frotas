@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/csv_backup_service.dart';
-import '../../../core/services/relatorio_service.dart';
-import '../../../core/utils/currency_helper.dart';
 
 class ImportExportScreen extends StatefulWidget {
   const ImportExportScreen({super.key});
@@ -12,80 +10,11 @@ class ImportExportScreen extends StatefulWidget {
 
 class _ImportExportScreenState extends State<ImportExportScreen> {
   final _service = CsvBackupService();
-  final _relatorioService = RelatorioService();
-  final _anoController = TextEditingController();
 
   bool _processando = false;
   ImportDuplicatePolicy _politicaDuplicados =
       ImportDuplicatePolicy.ignoreDuplicates;
   ResultadoImportacaoCsv? _ultimoResultado;
-  RelatorioConsolidado? _ultimoRelatorio;
-
-  @override
-  void dispose() {
-    _anoController.dispose();
-    super.dispose();
-  }
-
-  int? _lerAnoFiltro() {
-    final texto = _anoController.text.trim();
-    if (texto.isEmpty) return null;
-    final parsed = int.tryParse(texto);
-    if (parsed == null || parsed < 1900 || parsed > 2100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe um ano válido (ex.: 2026).')),
-      );
-      return -1;
-    }
-    return parsed;
-  }
-
-  Future<void> _gerarRelatorio(TipoRelatorioFrota tipo) async {
-    final ano = _lerAnoFiltro();
-    if (ano == -1) return;
-
-    setState(() => _processando = true);
-    try {
-      final rel = await _relatorioService.gerarRelatorio(
-        tipo: tipo,
-        anoExercicio: ano,
-      );
-      if (!mounted) return;
-      setState(() {
-        _ultimoRelatorio = rel;
-        _processando = false;
-      });
-    } catch (e, st) {
-      debugPrint('Erro ao gerar relatório: $e\n$st');
-      if (!mounted) return;
-      setState(() => _processando = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao gerar relatório: $e')),
-      );
-    }
-  }
-
-  Future<void> _exportarRelatorioCsv() async {
-    final rel = _ultimoRelatorio;
-    if (rel == null) return;
-
-    setState(() => _processando = true);
-    try {
-      await _relatorioService.exportarRelatorioCsv(rel);
-      if (!mounted) return;
-      setState(() => _processando = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${rel.titulo} exportado em CSV.')),
-      );
-    } catch (e, st) {
-      debugPrint('Erro ao exportar relatório CSV: $e\n$st');
-      if (!mounted) return;
-      setState(() => _processando = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao exportar CSV: $e')),
-      );
-    }
-  }
 
   Future<void> _executarImportacaoInteligente() async {
     setState(() => _processando = true);
@@ -193,7 +122,6 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   @override
   Widget build(BuildContext context) {
     final res = _ultimoResultado;
-    final rel = _ultimoRelatorio;
 
     return Scaffold(
       appBar: AppBar(
@@ -315,153 +243,6 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Relatórios',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Gere relatórios financeiros consolidados ou de IPVA (separados por motorista) e exporte em CSV.',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: 170,
-                    child: TextField(
-                      controller: _anoController,
-                      keyboardType: TextInputType.number,
-                      enabled: !_processando,
-                      decoration: const InputDecoration(
-                        labelText: 'Ano (opcional)',
-                        hintText: 'Ex.: 2026',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: _processando
-                            ? null
-                            : () => _gerarRelatorio(
-                                  TipoRelatorioFrota.financeiroGeral,
-                                ),
-                        icon: const Icon(Icons.account_balance_wallet),
-                        label: const Text('Relatório Financeiro'),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: _processando
-                            ? null
-                            : () => _gerarRelatorio(TipoRelatorioFrota.ipva),
-                        icon: const Icon(Icons.directions_car),
-                        label: const Text('Relatório de IPVA'),
-                      ),
-                    ],
-                  ),
-                  if (rel != null) ...[
-                    const Divider(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            rel.titulo,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed:
-                              _processando ? null : _exportarRelatorioCsv,
-                          icon: const Icon(Icons.download, size: 18),
-                          label: const Text('CSV'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Total: ${CurrencyHelper.formatar(rel.totalGeral)} • '
-                      'Pago: ${CurrencyHelper.formatar(rel.totalPago)} • '
-                      'A Pagar: ${CurrencyHelper.formatar(rel.totalAPagar)} • '
-                      'Vencido: ${CurrencyHelper.formatar(rel.totalVencido)}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    if (rel.tipo == TipoRelatorioFrota.ipva &&
-                        rel.gruposPorMotorista.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      const Text(
-                        'IPVA por Motorista:',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ...rel.gruposPorMotorista.map(
-                        (g) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${g.motoristaNome} (${g.quantidadeVeiculosOuIpvas})',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Total: ${CurrencyHelper.formatar(g.totalGeral)} • '
-                                  'Pago: ${CurrencyHelper.formatar(g.totalPago)} • '
-                                  'A Pagar: ${CurrencyHelper.formatar(g.totalAPagar)} • '
-                                  'Vencido: ${CurrencyHelper.formatar(g.totalVencido)}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  g.itens
-                                      .map(
-                                        (it) =>
-                                            '${it.placa} (${it.anoExercicio})',
-                                      )
-                                      .join(', '),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey.shade700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
                 ],
               ),
             ),
