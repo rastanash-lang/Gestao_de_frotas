@@ -116,6 +116,9 @@ O aplicativo **Gestão de Frotas** é um sistema offline-first em Flutter/Dart (
   - Alinhar schema SQLite (`NOT NULL` em `telefone` e `validade_cnh`) com cargas higienizadas/incompletas.
   - Avaliar recorte de período/filtros em `TributoRepository.obterResumo()`.
   - Avaliar aviso visual explícito ao selecionar datas de vencimento nos formulários/lançamentos.
+  - Correção de compilação registrada: Corrigido lib/presentation/screens/veiculos/veiculo_detail_screen.dart (que havia ficado com código de ImportDuplicatePolicy / RadioListTile) para restaurar a tela de detalhes do veículo com o seletor de motoristas ativos sinalizando restrições e bloqueio via VinculoRepository.
+
+Próximo passo imediato: Rodar novamente a análise/compilação (flutter analyze / build) e verificar se lib/presentation/screens/veiculos/veiculos_screen.dart compila sem o erro na linha 83.
 
 ## 4. De Onde Paramos
 - As alterações geradas foram aplicadas no projeto e a compilação está sendo verificada.
