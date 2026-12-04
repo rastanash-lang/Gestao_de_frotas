@@ -1,5 +1,7 @@
 Documento de Requisitos de Software (DRS) — Gestão de Frotas
 
+Última atualização: 2026-12-04
+
 1. Introdução e Objetivo
 
 Aplicativo móvel nativo (Android .apk) desenvolvido em Flutter/Dart para substituir planilhas manuais por uma ferramenta centralizada, offline-first e responsiva para celular e tablet, operada pelo Gestor da Frota.
@@ -22,13 +24,15 @@ RF02 — Gestão de Motoristas (CRUD)
 
 Cadastrar, editar, visualizar, inativar e excluir motoristas com nome, CPF único (11 dígitos com máscara 000.000.000-00 e preservação do cursor), telefone, categoria da CNH, validade da CNH, validade do Exame Toxicológico e status (Ativo, Inativo).
 
-Permitir abrir os detalhes completos do motorista e seu histórico de vínculos a partir da listagem.
+Permitir abrir os detalhes completos do motorista, seu histórico de vínculos e alterar seu status (Ativo / Inativo) a partir da listagem, com aviso prévio caso existam vínculos ativos.
 
 RF03 — Vínculo Veículo ↔ Motorista
 
 Vincular motoristas a veículos ativos e manter histórico de vínculos (data_inicio, data_fim, ativo).
 
-Garantir que a opção de vincular motorista esteja visível e acessível quando o veículo estiver Ativo (inclusive quando não houver motorista vinculado no momento), exibindo aviso quando o veículo não estiver Ativo e sinalizando restrições no seletor.
+Garantir que a opção de vincular motorista esteja visível e acessível quando o veículo estiver Ativo (inclusive quando não houver motorista vinculado no momento), exibindo aviso quando o veículo não estiver Ativo e sinalizando restrições no seletor (CNH vencida, toxicológico vencido nas categorias C, D e E, ou vínculo ativo em outro veículo).
+
+Manter o cabeçalho de vínculos e o título da AppBar legíveis sem quebra vertical letra a letra ou estouro horizontal.
 
 Exigir confirmação explícita do usuário (AlertDialog) antes de encerrar/desfazer um vínculo ativo.
 
@@ -40,7 +44,7 @@ Lançar tributos (IPVA e Licenciamento) por veículo e ano-exercício em cota ú
 
 Exigir confirmação explícita do usuário ao marcar parcela como Pago ou desfazer pagamento, atualizando imediatamente a lista e os indicadores de resumo (Pago, A Pagar e Vencido) na tela do Financeiro.
 
-Disponibilizar na seção Relatórios do Financeiro a geração de Relatório Financeiro e Relatório de IPVA (com filtro opcional por ano de exercício e separação por motorista via vínculo ativo ou último vínculo), com exportação em PDF e CSV e envio via WhatsApp e E-mail.
+Disponibilizar o acesso a Relatórios na barra de filtros do Financeiro (ao lado de Licenciamento), permitindo filtrar opcionalmente por ano de exercício, gerar Relatório Financeiro e Relatório de IPVA (agrupado por motorista via vínculo ativo ou último vínculo), exportar em PDF e CSV e compartilhar por WhatsApp e E-mail.
 
 RF05 — Motor de Alertas (30, 15 e 7 dias) e Notificações
 
@@ -49,6 +53,8 @@ Calcular dias restantes para vencimento de CNH, Exame Toxicológico, Tacógrafo,
 RF06 — Dashboard Executivo do Gestor
 
 Apresentar contadores por cor do semáforo, resumo financeiro, totais de frota/motoristas e próximos vencimentos com layout legível sem corte de cabeçalhos ou quebras estreitas.
+
+Tornar os itens de Próximos Vencimentos clicáveis, exibindo detalhes do vencimento e permitindo atualizar o status/validade (marcar parcela pendente de tributo como Pago ou atualizar data de CNH, toxicológico, vistoria ou tacógrafo) com recarga imediata do resumo.
 
 RF07 — Importação Inicial via CSV e Backup
 
@@ -74,11 +80,12 @@ RN03: Atualização automática do status geral do tributo quando todas as parce
 
 RN04: Tratamento de duplicados na importação conforme a política escolhida (Ignorar duplicados ou Atualizar existentes), com validação transacional.
 
----
+Histórico Consolidado de Requisitos
 
-## Histórico Consolidado de Requisitos
+RF-UX-VINC-LAYOUT: A tela de detalhes do veículo mantém o título e o cabeçalho de vínculos legíveis sem quebra letra a letra e exige confirmação explícita antes de encerrar um vínculo ativo.
 
-* **RF-UX-VINC-LAYOUT:** A tela de detalhes do veículo deve manter o título e o cabeçalho de vínculos legíveis sem quebra letra a letra e exigir confirmação explícita antes de encerrar um vínculo ativo.
-* **RF-FIN-REL-ACESSO:** O módulo financeiro deve disponibilizar **Relatórios** na barra de filtros (ao lado de `Licenciamento`), permitindo gerar relatórios financeiro e de IPVA (agrupado por motorista), exportar em PDF/CSV e compartilhar por WhatsApp ou E-mail, além de confirmar alterações de pagamento e atualizar a tela imediatamente.
-* **RF-DASH-ALERTA-ACAO:** Os itens de **Próximos Vencimentos** no Dashboard devem ser clicáveis, exibindo detalhes e permitindo atualizar status/validade com recarga imediata do resumo.
-* **RF-MOT-DETALHE-STATUS:** A tela de motoristas deve permitir acessar os detalhes do motorista e alterar seu status (`Ativo` / `Inativo`) por meio de `MotoristaRepository`, exibindo aviso quando houver vínculo ativo.
+RF-FIN-REL-ACESSO: O módulo financeiro disponibiliza Relatórios na barra de filtros (ao lado de Licenciamento), permitindo gerar relatórios financeiro e de IPVA (agrupado por motorista), exportar em PDF/CSV e compartilhar por WhatsApp ou E-mail, além de confirmar alterações de pagamento e atualizar a tela imediatamente.
+
+RF-DASH-ALERTA-ACAO: Os itens de Próximos Vencimentos no Dashboard são clicáveis, exibindo detalhes e permitindo atualizar status/validade com recarga imediata do resumo.
+
+RF-MOT-DETALHE-STATUS: A tela de motoristas permite acessar os detalhes do motorista e alterar seu status (Ativo / Inativo) por meio de MotoristaRepository, exibindo aviso quando houver vínculo ativo.
