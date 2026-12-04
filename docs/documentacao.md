@@ -82,3 +82,12 @@ O **Gestão de Frotas** é um aplicativo Flutter offline-first com persistência
 * `lib/core/services/relatorio_service.dart` — Consolidação financeira e de IPVA, separação por motorista e exportação CSV.
 
 Próximo passo imediato: Atualizar os arquivos no projeto, rodar flutter analyze --no-fatal-infos e testar os fluxos no aparelho/emulador, trazendo aqui qualquer eventual erro ou ajuste necessário.
+### Atualizações Recentes (Vínculos, Financeiro e Relatórios)
+* **Vínculos em `VeiculoDetailScreen`:**
+  * Garantia de acesso à ação de vincular motorista quando o veículo está `Ativo` (inclusive quando não há vínculo ativo no momento), mantendo bloqueio e aviso para veículos não ativos.
+  * Adição de diálogo de confirmação (`AlertDialog`) ao encerrar/desfazer um vínculo ativo, exibindo o motorista e a placa do veículo para evitar encerramentos acidentais.
+* **Fluxo Financeiro em `FinanceiroScreen`:**
+  * Adição de diálogo de confirmação antes de marcar uma parcela como `Pago` ou desfazer o pagamento, com recarregamento imediato (`_carregar()`) da lista e dos cards de resumo (`Pago`, `A Pagar` e `Vencido`).
+  * Integração da seção **Relatórios** diretamente na tela do Financeiro, com filtro opcional por ano de exercício e geração de **Relatório Financeiro** e **Relatório de IPVA** (separado por motorista).
+* **Exportação e Envio (`RelatorioService`):**
+  * Suporte para gerar e exportar relatórios em **CSV** e **PDF**, além do compartilhamento via **WhatsApp** e **E-mail** (com resumo consolidado e anexo PDF).
