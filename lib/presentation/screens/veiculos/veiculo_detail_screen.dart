@@ -95,7 +95,7 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
     VeiculoModel veiculoAtual,
     List<MotoristaModel> motoristasAtivos,
   ) async {
-    final outroVeiculoPorMotorista = {};
+    final outroVeiculoPorMotorista = <String, String>{};
 
     for (final m in motoristasAtivos) {
       try {
@@ -391,6 +391,8 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
         appBar: AppBar(
           title: Text(
             v != null ? '${v.placa} • ${v.modelo}' : 'Detalhes do Veículo',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           actions: [
             if (v != null)
@@ -455,19 +457,20 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Motoristas Vinculados (Ativos)',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                      const Text(
+                        'Motoristas Vinculados',
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(width: 8),
                       FilledButton.tonalIcon(
                         onPressed:
                             v.status == 'Ativo' ? _abrirDialogoVincular : null,
