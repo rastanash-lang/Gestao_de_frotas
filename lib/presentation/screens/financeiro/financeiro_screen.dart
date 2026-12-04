@@ -19,7 +19,6 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
   final _tributoRepo = TributoRepository();
   final _relatorioService = RelatorioService();
   final _buscaController = TextEditingController();
-  final _anoRelatorioController = TextEditingController();
 
   List<TributoParcelaModel> _parcelas = [];
   ResumoFinanceiro _resumo = const ResumoFinanceiro(
@@ -30,8 +29,6 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
   String _filtroStatus = 'Todos';
   String _filtroTipo = 'Todos';
   bool _carregando = true;
-  bool _processandoRelatorio = false;
-  RelatorioConsolidado? _relatorioAtual;
 
   @override
   void initState() {
@@ -42,7 +39,6 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
   @override
   void dispose() {
     _buscaController.dispose();
-    _anoRelatorioController.dispose();
     super.dispose();
   }
 
@@ -91,9 +87,7 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          marcandoComoPago
-              ? 'Confirmar pagamento'
-              : 'Desfazer pagamento',
+          marcandoComoPago ? 'Confirmar pagamento' : 'Desfazer pagamento',
         ),
         content: Text(
           marcandoComoPago
@@ -156,79 +150,253 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
     await _carregar();
   }
 
-  int? _lerAnoRelatorio() {
-    final txt = _anoRelatorioController.text.trim();
-    if (txt.isEmpty) return null;
-    final ano = int.tryParse(txt);
-    if (ano == null || ano < 1900 || ano > 2100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Informe um ano válido (ex.: 2026).')),
-      );
-      return -1;
-    }
-    return ano;
-  }
+  Future<void> _abrirModalRelatorios() async {
+    final anoController = TextEditingController();
+    RelatorioConsolidado? relatorio;
+    bool processando = false;
 
-  Future<void> _gerarRelatorio(TipoRelatorioFrota tipo) async {
-    final ano = _lerAnoRelatorio();
-    if (ano == -1) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            int? lerAno() {
+              final txt = anoController.text.trim();
+              if (txt.isEmpty) return null;
+              final ano = int.tryParse(txt);
+              if (ano == null || ano < 1900 || ano > 2100) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Informe um ano válido (ex.: 2026).'),
+                  ),
+                );
+                return -1;
+              }
+              return ano;
+            }
 
-    setState(() => _processandoRelatorio = true);
-    try {
-      final rel = await _relatorioService.gerarRelatorio(
-        tipo: tipo,
-        anoExercicio: ano,
-      );
-      if (!mounted) return;
-      setState(() {
-        _relatorioAtual = rel;
-        _processandoRelatorio = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _processandoRelatorio = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao gerar relatório: $e')),
-      );
-    }
-  }
+            Future<void> gerar(TipoRelatorioFrota tipo) async {
+              final ano = lerAno();
+              if (ano == -1) return;
+              setSheetState(() => processando = true);
+              try {
+                final res = await _relatorioService.gerarRelatorio(
+                  tipo: tipo,
+                  anoExercicio: ano,
+                );
+                if (!ctx.mounted) return;
+                setSheetState(() {
+                  relatorio = res;
+                  processando = false;
+                });
+              } catch (e) {
+                if (!ctx.mounted) return;
+                setSheetState(() => processando = false);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Erro ao gerar relatório: $e')),
+                );
+              }
+            }
 
-  Future<void> _exportarPdf() async {
-    final rel = _relatorioAtual;
-    if (rel == null) return;
-    setState(() => _processandoRelatorio = true);
-    try {
-      await _relatorioService.exportarRelatorioPdf(rel);
-      if (!mounted) return;
-      setState(() => _processandoRelatorio = false);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _processandoRelatorio = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao exportar PDF: $e')),
-      );
-    }
-  }
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Relatórios Financeiros',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: anoController,
+                      keyboardType: TextInputType.number,
+                      enabled: !processando,
+                      decoration: const InputDecoration(
+                        labelText: 'Ano de exercício (opcional)',
+                        hintText: 'Ex.: 2026',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: processando
+                              ? null
+                              : () => gerar(TipoRelatorioFrota.financeiroGeral),
+                          icon: const Icon(Icons.account_balance_wallet),
+                          label: const Text('Relatório Financeiro'),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: processando
+                              ? null
+                              : () => gerar(TipoRelatorioFrota.ipva),
+                          icon: const Icon(Icons.directions_car),
+                          label: const Text('Relatório de IPVA'),
+                        ),
+                      ],
+                    ),
+                    if (relatorio != null) ...[
+                      const Divider(height: 24),
+                      Text(
+                        relatorio!.titulo,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Total: ${CurrencyHelper.formatar(relatorio!.totalGeral)} • '
+                        'Pago: ${CurrencyHelper.formatar(relatorio!.totalPago)} • '
+                        'A Pagar: ${CurrencyHelper.formatar(relatorio!.totalAPagar)} • '
+                        'Vencido: ${CurrencyHelper.formatar(relatorio!.totalVencido)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: processando
+                                ? null
+                                : () async {
+                                    setSheetState(() => processando = true);
+                                    try {
+                                      await _relatorioService
+                                          .exportarRelatorioPdf(relatorio!);
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(() => processando = false);
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.picture_as_pdf),
+                            label: const Text('Exportar PDF'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: processando
+                                ? null
+                                : () async {
+                                    setSheetState(() => processando = true);
+                                    try {
+                                      await _relatorioService
+                                          .enviarRelatorioPorCanal(
+                                        relatorio!,
+                                        canal: 'WhatsApp',
+                                        incluirPdf: true,
+                                      );
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(() => processando = false);
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.chat),
+                            label: const Text('WhatsApp'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: processando
+                                ? null
+                                : () async {
+                                    setSheetState(() => processando = true);
+                                    try {
+                                      await _relatorioService
+                                          .enviarRelatorioPorCanal(
+                                        relatorio!,
+                                        canal: 'E-mail',
+                                        incluirPdf: true,
+                                      );
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(() => processando = false);
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.email_outlined),
+                            label: const Text('E-mail'),
+                          ),
+                        ],
+                      ),
+                      if (relatorio!.tipo == TipoRelatorioFrota.ipva &&
+                          relatorio!.gruposPorMotorista.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        const Text(
+                          'IPVA por Motorista:',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ...relatorio!.gruposPorMotorista.map(
+                          (g) => Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${g.motoristaNome} (${g.quantidadeVeiculosOuIpvas})',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Total: ${CurrencyHelper.formatar(g.totalGeral)} • '
+                                  'Pago: ${CurrencyHelper.formatar(g.totalPago)} • '
+                                  'A Pagar: ${CurrencyHelper.formatar(g.totalAPagar)} • '
+                                  'Vencido: ${CurrencyHelper.formatar(g.totalVencido)}',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
 
-  Future<void> _enviarCanal(String canal) async {
-    final rel = _relatorioAtual;
-    if (rel == null) return;
-    setState(() => _processandoRelatorio = true);
-    try {
-      await _relatorioService.enviarRelatorioPorCanal(
-        rel,
-        canal: canal,
-        incluirPdf: true,
-      );
-      if (!mounted) return;
-      setState(() => _processandoRelatorio = false);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _processandoRelatorio = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao enviar por $canal: $e')),
-      );
-    }
+    anoController.dispose();
   }
 
   Widget _buildResumoCard(
@@ -268,148 +436,6 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSecaoRelatorios() {
-    final rel = _relatorioAtual;
-
-    return Card(
-      margin: const EdgeInsets.only(top: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Relatórios',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Gere relatórios financeiros ou de IPVA (separados por motorista), exporte em PDF ou envie por WhatsApp e E-mail.',
-              style: TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: 170,
-              child: TextField(
-                controller: _anoRelatorioController,
-                keyboardType: TextInputType.number,
-                enabled: !_processandoRelatorio,
-                decoration: const InputDecoration(
-                  labelText: 'Ano (opcional)',
-                  hintText: 'Ex.: 2026',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: _processandoRelatorio
-                      ? null
-                      : () => _gerarRelatorio(TipoRelatorioFrota.financeiroGeral),
-                  icon: const Icon(Icons.account_balance_wallet),
-                  label: const Text('Relatório Financeiro'),
-                ),
-                FilledButton.tonalIcon(
-                  onPressed: _processandoRelatorio
-                      ? null
-                      : () => _gerarRelatorio(TipoRelatorioFrota.ipva),
-                  icon: const Icon(Icons.directions_car),
-                  label: const Text('Relatório de IPVA'),
-                ),
-              ],
-            ),
-            if (rel != null) ...[
-              const Divider(height: 20),
-              Text(
-                rel.titulo,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Total: ${CurrencyHelper.formatar(rel.totalGeral)} • '
-                'Pago: ${CurrencyHelper.formatar(rel.totalPago)} • '
-                'A Pagar: ${CurrencyHelper.formatar(rel.totalAPagar)} • '
-                'Vencido: ${CurrencyHelper.formatar(rel.totalVencido)}',
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _processandoRelatorio ? null : _exportarPdf,
-                    icon: const Icon(Icons.picture_as_pdf),
-                    label: const Text('Exportar PDF'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _processandoRelatorio
-                        ? null
-                        : () => _enviarCanal('WhatsApp'),
-                    icon: const Icon(Icons.chat),
-                    label: const Text('Enviar WhatsApp'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _processandoRelatorio
-                        ? null
-                        : () => _enviarCanal('E-mail'),
-                    icon: const Icon(Icons.email_outlined),
-                    label: const Text('Enviar E-mail'),
-                  ),
-                ],
-              ),
-              if (rel.tipo == TipoRelatorioFrota.ipva &&
-                  rel.gruposPorMotorista.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'IPVA por Motorista:',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                ...rel.gruposPorMotorista.map(
-                  (g) => Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade100,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${g.motoristaNome} (${g.quantidadeVeiculosOuIpvas})',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Total: ${CurrencyHelper.formatar(g.totalGeral)} • '
-                          'Pago: ${CurrencyHelper.formatar(g.totalPago)} • '
-                          'A Pagar: ${CurrencyHelper.formatar(g.totalAPagar)} • '
-                          'Vencido: ${CurrencyHelper.formatar(g.totalVencido)}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ],
         ),
       ),
     );
@@ -507,6 +533,12 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
                       ),
                     );
                   }),
+                  const SizedBox(width: 4),
+                  ActionChip(
+                    avatar: const Icon(Icons.summarize, size: 18),
+                    label: const Text('Relatórios'),
+                    onPressed: _abrirModalRelatorios,
+                  ),
                 ],
               ),
             ),
@@ -578,10 +610,6 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
                   ),
                 );
               }),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: _buildSecaoRelatorios(),
-            ),
           ],
         ),
       ),
