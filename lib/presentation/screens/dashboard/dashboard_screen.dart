@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_helper.dart';
+import '../../../core/utils/date_helper.dart';
+import '../../../data/database/database_helper.dart';
 import '../../../data/models/alerta_item_model.dart';
+import '../../../data/models/tributo_model.dart';
 import '../../../data/repositories/dashboard_repository.dart';
+import '../../../data/repositories/tributo_repository.dart';
 import '../../widgets/semaforo_badge.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -17,6 +21,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final _dashboardRepo = DashboardRepository();
+  final _tributoRepo = TributoRepository();
 
   ResumoDashboard? _resumo;
   NivelUrgencia? _filtroUrgencia;
@@ -46,6 +51,214 @@ class _DashboardScreenState extends State<DashboardScreen> {
         SnackBar(content: Text('Erro ao carregar dashboard: $e')),
       );
     }
+  }
+
+  Future<void> _marcarParcelaTributoComoPaga(AlertaItemModel alerta) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.rawQuery('''
+      SELECT
+        tp.*,
+        t.tipo_tributo,
+        t.ano_exercicio,
+        v.placa AS placa_veiculo,
+        v.modelo AS modelo_veiculo
+      FROM tributo_parcelas tp
+      INNER JOIN tributos t ON t.id = tp.tributo_id
+      INNER JOIN veiculos v ON v.id = t.veiculo_id
+      WHERE tp.tributo_id = ? AND tp.status != 'Pago'
+      ORDER BY tp.data_vencimento ASC, tp.numero_parcela ASC
+      LIMIT 1
+    ''', [alerta.referenciaId]);
+
+    if (!mounted) return;
+
+    if (rows.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Não há parcelas pendentes para este tributo.'),
+        ),
+      );
+      return;
+    }
+
+    final parcela = TributoParcelaModel.fromMap(rows.first);
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirmar pagamento'),
+        content: Text(
+          'Marcar Parcela ${parcela.numeroParcela} (${CurrencyHelper.formatar(parcela.valorParcela)}) de ${alerta.titulo} como PAGA?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirmar pago'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmar != true) return;
+
+    await _tributoRepo.alternarPagamentoParcela(parcela);
+    widget.onAtualizarTudo?.call();
+    await _carregar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Parcela marcada como paga!')),
+    );
+  }
+
+  Future<void> _atualizarDataAlerta(AlertaItemModel alerta) async {
+    final dataInicial = DateTime.tryParse(alerta.dataVencimento) ?? DateTime.now();
+    final novaData = await showDatePicker(
+      context: context,
+      initialDate: dataInicial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2040),
+    );
+
+    if (novaData == null) return;
+
+    final novaDataIso = DateHelper.dateToIso(novaData);
+    final now = DateHelper.nowIsoTimestamp();
+    final db = await DatabaseHelper.instance.database;
+
+    switch (alerta.categoria) {
+      case CategoriaAlerta.cnh:
+        await db.update(
+          'motoristas',
+          {
+            'validade_cnh': novaDataIso,
+            'updated_at': now,
+            'sync_status': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [alerta.referenciaId],
+        );
+        break;
+      case CategoriaAlerta.toxicologico:
+        await db.update(
+          'motoristas',
+          {
+            'validade_toxicologico': novaDataIso,
+            'updated_at': now,
+            'sync_status': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [alerta.referenciaId],
+        );
+        break;
+      case CategoriaAlerta.vistoria:
+        await db.update(
+          'veiculos',
+          {
+            'data_vistoria': novaDataIso,
+            'updated_at': now,
+            'sync_status': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [alerta.referenciaId],
+        );
+        break;
+      case CategoriaAlerta.tacografo:
+        await db.update(
+          'veiculos',
+          {
+            'validade_tacografo': novaDataIso,
+            'updated_at': now,
+            'sync_status': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [alerta.referenciaId],
+        );
+        break;
+      case CategoriaAlerta.tributo:
+        return;
+    }
+
+    widget.onAtualizarTudo?.call();
+    await _carregar();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Validade atualizada para ${DateHelper.isoParaBr(novaDataIso)}.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrirDetalhesAlerta(AlertaItemModel alerta) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: AppTheme.corFundoUrgencia(alerta.urgencia),
+                  child: Icon(
+                    _iconeCategoria(alerta.categoria),
+                    color: AppTheme.corTextoUrgencia(alerta.urgencia),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    alerta.titulo,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              alerta.subtitulo,
+              style: TextStyle(fontSize: 14, color: Colors.grey.shade700),
+            ),
+            const SizedBox(height: 10),
+            SemaforoBadge(dataIso: alerta.dataVencimento),
+            const SizedBox(height: 18),
+            if (alerta.categoria == CategoriaAlerta.tributo)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await _marcarParcelaTributoComoPaga(alerta);
+                  },
+                  icon: const Icon(Icons.check_circle),
+                  label: const Text('Marcar parcela como paga'),
+                ),
+              )
+            else
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await _atualizarDataAlerta(alerta);
+                  },
+                  icon: const Icon(Icons.edit_calendar),
+                  label: const Text('Atualizar validade / status'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   IconData _iconeCategoria(CategoriaAlerta cat) {
@@ -304,44 +517,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ...alertasFiltrados.map(
               (a) => Card(
                 margin: const EdgeInsets.only(bottom: 8),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: AppTheme.corFundoUrgencia(a.urgencia),
-                        child: Icon(
-                          _iconeCategoria(a.categoria),
-                          color: AppTheme.corTextoUrgencia(a.urgencia),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _abrirDetalhesAlerta(a),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: AppTheme.corFundoUrgencia(a.urgencia),
+                          child: Icon(
+                            _iconeCategoria(a.categoria),
+                            color: AppTheme.corTextoUrgencia(a.urgencia),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              a.titulo,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                a.titulo,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              a.subtitulo,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.grey.shade700,
+                              const SizedBox(height: 4),
+                              Text(
+                                a.subtitulo,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.grey.shade700,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            SemaforoBadge(dataIso: a.dataVencimento),
-                          ],
+                              const SizedBox(height: 8),
+                              SemaforoBadge(dataIso: a.dataVencimento),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
                   ),
                 ),
               ),
