@@ -92,12 +92,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Icon(icone, color: cor, size: 20),
-                    Text(
-                      quantidade.toString(),
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: cor,
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        quantidade.toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                          color: cor,
+                        ),
                       ),
                     ),
                   ],
@@ -105,6 +110,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 6),
                 Text(
                   titulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -166,18 +173,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Resumo Financeiro e Frota',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        '${r.totalVeiculos} veículos • ${r.totalMotoristas} motoristas',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                      ),
-                    ],
+                  const Text(
+                    'Resumo Financeiro e Frota',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${r.totalVeiculos} veículos • ${r.totalMotoristas} motoristas',
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -188,10 +191,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           children: [
                             Text(
                               'Pago',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
                             ),
+                            const SizedBox(height: 2),
                             Text(
                               CurrencyHelper.formatar(r.financeiro.totalPago),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -201,16 +210,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'A Pagar',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
                             ),
+                            const SizedBox(height: 2),
                             Text(
                               CurrencyHelper.formatar(r.financeiro.totalAPagar),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -220,16 +236,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Vencido',
-                              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
                             ),
+                            const SizedBox(height: 2),
                             Text(
                               CurrencyHelper.formatar(r.financeiro.totalVencido),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
@@ -249,11 +272,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                _filtroUrgencia == null
-                    ? 'Próximos Vencimentos (${alertasFiltrados.length})'
-                    : 'Alertas Filtrados (${alertasFiltrados.length})',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  _filtroUrgencia == null
+                      ? 'Próximos Vencimentos (${alertasFiltrados.length})'
+                      : 'Alertas Filtrados (${alertasFiltrados.length})',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
               if (_filtroUrgencia != null)
                 TextButton(
@@ -275,20 +303,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
           else
             ...alertasFiltrados.map(
               (a) => Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: AppTheme.corFundoUrgencia(a.urgencia),
-                    child: Icon(
-                      _iconeCategoria(a.categoria),
-                      color: AppTheme.corTextoUrgencia(a.urgencia),
-                    ),
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: AppTheme.corFundoUrgencia(a.urgencia),
+                        child: Icon(
+                          _iconeCategoria(a.categoria),
+                          color: AppTheme.corTextoUrgencia(a.urgencia),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              a.titulo,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              a.subtitulo,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SemaforoBadge(dataIso: a.dataVencimento),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  title: Text(
-                    a.titulo,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(a.subtitulo),
-                  trailing: SemaforoBadge(dataIso: a.dataVencimento),
                 ),
               ),
             ),
