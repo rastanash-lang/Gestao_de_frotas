@@ -14,6 +14,7 @@ enum TipoRelatorioFrota {
 
 class ItemRelatorioTributo {
   final String tributoId;
+  final String veiculoId;
   final String placa;
   final String modelo;
   final String tipoTributo;
@@ -25,9 +26,13 @@ class ItemRelatorioTributo {
   final double valorPendente;
   final double valorVencido;
   final String statusGeral;
+  final String? motoristaId;
+  final String motoristaNome;
+  final String tipoVinculoMotorista;
 
   const ItemRelatorioTributo({
     required this.tributoId,
+    required this.veiculoId,
     required this.placa,
     required this.modelo,
     required this.tipoTributo,
@@ -39,6 +44,31 @@ class ItemRelatorioTributo {
     required this.valorPendente,
     required this.valorVencido,
     required this.statusGeral,
+    this.motoristaId,
+    this.motoristaNome = 'Sem motorista vinculado',
+    this.tipoVinculoMotorista = 'Sem vínculo',
+  });
+}
+
+class GrupoIpvaMotorista {
+  final String? motoristaId;
+  final String motoristaNome;
+  final int quantidadeVeiculosOuIpvas;
+  final double totalGeral;
+  final double totalPago;
+  final double totalAPagar;
+  final double totalVencido;
+  final List<ItemRelatorioTributo> itens;
+
+  const GrupoIpvaMotorista({
+    this.motoristaId,
+    required this.motoristaNome,
+    required this.quantidadeVeiculosOuIpvas,
+    required this.totalGeral,
+    required this.totalPago,
+    required this.totalAPagar,
+    required this.totalVencido,
+    required this.itens,
   });
 }
 
@@ -51,6 +81,7 @@ class RelatorioConsolidado {
   final double totalVencido;
   final double totalGeral;
   final List<ItemRelatorioTributo> itens;
+  final List<GrupoIpvaMotorista> gruposPorMotorista;
   final String textoResumo;
 
   const RelatorioConsolidado({
@@ -62,7 +93,20 @@ class RelatorioConsolidado {
     required this.totalVencido,
     required this.totalGeral,
     required this.itens,
+    this.gruposPorMotorista = const [],
     required this.textoResumo,
+  });
+}
+
+class _InfoMotoristaVeiculo {
+  final String? motoristaId;
+  final String nome;
+  final String origemVinculo;
+
+  const _InfoMotoristaVeiculo({
+    this.motoristaId,
+    required this.nome,
+    required this.origemVinculo,
   });
 }
 
@@ -81,6 +125,50 @@ class RelatorioService {
     if (v is int) return v;
     if (v is num) return v.toInt();
     return int.tryParse(v.toString().trim()) ?? fallback;
+  }
+
+  Future> _mapearMotoristasPorVeiculo(
+    DatabaseExecutor db,
+  ) async {
+    final rows = await db.rawQuery('''
+      SELECT
+        v.veiculo_id,
+        v.motorista_id,
+        v.ativo,
+        v.data_inicio,
+        m.nome AS nome_motorista
+      FROM vinculos v
+      LEFT JOIN motoristas m ON m.id = v.motorista_id
+      ORDER BY v.ativo DESC, v.data_inicio DESC
+    ''');
+
+    final mapa = <String, _InfoMotoristaVeiculo>{};
+    for (final row in rows) {
+      final veiculoId = (row['veiculo_id'] ?? '').toString().trim();
+      if (veiculoId.isEmpty) continue;
+
+      final nomeRaw = (row['nome_motorista'] ?? '').toString().trim();
+      if (nomeRaw.isEmpty) continue;
+
+      final motoristaId = (row['motorista_id'] ?? '').toString().trim();
+      final ativo = _toInt(row['ativo']) == 1;
+
+      if (!mapa.containsKey(veiculoId)) {
+        mapa[veiculoId] = _InfoMotoristaVeiculo(
+          motoristaId: motoristaId.isEmpty ? null : motoristaId,
+          nome: nomeRaw,
+          origemVinculo: ativo ? 'Vínculo ativo' : 'Último vínculo',
+        );
+      } else if (ativo && mapa[veiculoId]!.origemVinculo != 'Vínculo ativo') {
+        mapa[veiculoId] = _InfoMotoristaVeiculo(
+          motoristaId: motoristaId.isEmpty ? null : motoristaId,
+          nome: nomeRaw,
+          origemVinculo: 'Vínculo ativo',
+        );
+      }
+    }
+
+    return mapa;
   }
 
   Future<RelatorioConsolidado> gerarRelatorio({
@@ -123,6 +211,9 @@ class RelatorioService {
     ''', whereArgs);
 
     final parcelasRows = await db.query('tributo_parcelas');
+    final motoristasPorVeiculo = tipo == TipoRelatorioFrota.ipva
+        ? await _mapearMotoristasPorVeiculo(db)
+        : const <String, _InfoMotoristaVeiculo>{};
 
     final Map<String, List>> parcelasPorTributo = {};
     for (final p in parcelasRows) {
@@ -140,6 +231,7 @@ class RelatorioService {
 
     for (final row in tributosRows) {
       final tId = (row['id'] ?? '').toString();
+      final vId = (row['veiculo_id'] ?? '').toString();
       final placa = (row['placa'] ?? 'Sem Placa').toString();
       final modelo = (row['modelo'] ?? '').toString();
       final tipoTrib = (row['tipo_tributo'] ?? 'Tributo').toString();
@@ -195,9 +287,12 @@ class RelatorioService {
       somaVencido += vencidoItem;
       somaGeral += valorEfetivo;
 
+      final infoMot = motoristasPorVeiculo[vId];
+
       itens.add(
         ItemRelatorioTributo(
           tributoId: tId,
+          veiculoId: vId,
           placa: placa,
           modelo: modelo,
           tipoTributo: tipoTrib,
@@ -209,9 +304,16 @@ class RelatorioService {
           valorPendente: pendenteItem,
           valorVencido: vencidoItem,
           statusGeral: statusGeral,
+          motoristaId: infoMot?.motoristaId,
+          motoristaNome: infoMot?.nome ?? 'Sem motorista vinculado',
+          tipoVinculoMotorista: infoMot?.origemVinculo ?? 'Sem vínculo',
         ),
       );
     }
+
+    final gruposPorMotorista = tipo == TipoRelatorioFrota.ipva
+        ? _agruparIpvaPorMotorista(itens)
+        : const <GrupoIpvaMotorista>[];
 
     final tituloBase = tipo == TipoRelatorioFrota.ipva
         ? 'Relatório de IPVA'
@@ -227,6 +329,18 @@ class RelatorioService {
       ..writeln('A Pagar: ${CurrencyHelper.formatar(somaAPagar)}')
       ..writeln('Vencido: ${CurrencyHelper.formatar(somaVencido)}');
 
+    if (gruposPorMotorista.isNotEmpty) {
+      buffer.writeln('Motoristas no IPVA: ${gruposPorMotorista.length}');
+      for (final g in gruposPorMotorista) {
+        buffer.writeln(
+          '- ${g.motoristaNome}: ${CurrencyHelper.formatar(g.totalGeral)} '
+          '(Pago: ${CurrencyHelper.formatar(g.totalPago)} | '
+          'A pagar: ${CurrencyHelper.formatar(g.totalAPagar)} | '
+          'Vencido: ${CurrencyHelper.formatar(g.totalVencido)})',
+        );
+      }
+    }
+
     return RelatorioConsolidado(
       tipo: tipo,
       titulo: titulo,
@@ -236,14 +350,69 @@ class RelatorioService {
       totalVencido: somaVencido,
       totalGeral: somaGeral,
       itens: itens,
+      gruposPorMotorista: gruposPorMotorista,
       textoResumo: buffer.toString().trim(),
     );
+  }
+
+  List<GrupoIpvaMotorista> _agruparIpvaPorMotorista(
+    List<ItemRelatorioTributo> itens,
+  ) {
+    final Map<String, List<ItemRelatorioTributo>> porChave = {};
+
+    for (final item in itens) {
+      final chave = (item.motoristaId != null && item.motoristaId!.isNotEmpty)
+          ? 'id:${item.motoristaId}'
+          : 'nome:${item.motoristaNome}';
+      porChave.putIfAbsent(chave, () => []).add(item);
+    }
+
+    final grupos = <GrupoIpvaMotorista>[];
+    porChave.forEach((_, lista) {
+      double gTotal = 0.0;
+      double gPago = 0.0;
+      double gAPagar = 0.0;
+      double gVencido = 0.0;
+
+      for (final item in lista) {
+        gTotal += item.valorTotal;
+        gPago += item.valorPago;
+        gAPagar += item.valorPendente;
+        gVencido += item.valorVencido;
+      }
+
+      final primeiro = lista.first;
+      grupos.add(
+        GrupoIpvaMotorista(
+          motoristaId: primeiro.motoristaId,
+          motoristaNome: primeiro.motoristaNome,
+          quantidadeVeiculosOuIpvas: lista.length,
+          totalGeral: gTotal,
+          totalPago: gPago,
+          totalAPagar: gAPagar,
+          totalVencido: gVencido,
+          itens: lista,
+        ),
+      );
+    });
+
+    grupos.sort((a, b) {
+      if (a.motoristaNome == 'Sem motorista vinculado') return 1;
+      if (b.motoristaNome == 'Sem motorista vinculado') return -1;
+      return a.motoristaNome.toLowerCase().compareTo(b.motoristaNome.toLowerCase());
+    });
+
+    return grupos;
   }
 
   Future<void> exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
     final linhas = <List<dynamic>>[
       [
         'tributo_id',
+        'motorista_id',
+        'motorista_nome',
+        'origem_vinculo_motorista',
+        'veiculo_id',
         'placa',
         'modelo',
         'tipo_tributo',
@@ -259,6 +428,10 @@ class RelatorioService {
       for (final item in relatorio.itens)
         [
           item.tributoId,
+          item.motoristaId ?? '',
+          item.motoristaNome,
+          item.tipoVinculoMotorista,
+          item.veiculoId,
           item.placa,
           item.modelo,
           item.tipoTributo,
@@ -274,9 +447,11 @@ class RelatorioService {
     ];
 
     final csvConteudo = const ListToCsvConverter().convert(linhas);
-    final prefixo =
-        relatorio.tipo == TipoRelatorioFrota.ipva ? 'relatorio_ipva' : 'relatorio_financeiro';
-    final nomeArquivo = '${prefixo}_${DateTime.now().millisecondsSinceEpoch}.csv';
+    final prefixo = relatorio.tipo == TipoRelatorioFrota.ipva
+        ? 'relatorio_ipva'
+        : 'relatorio_financeiro';
+    final nomeArquivo =
+        '${prefixo}_${DateTime.now().millisecondsSinceEpoch}.csv';
 
     final dir = await getTemporaryDirectory();
     final arquivo = File('${dir.path}/$nomeArquivo');
