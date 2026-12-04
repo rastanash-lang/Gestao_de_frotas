@@ -119,6 +119,9 @@ O aplicativo **Gestão de Frotas** é um sistema offline-first em Flutter/Dart (
   - Correção de compilação registrada: Corrigido lib/presentation/screens/veiculos/veiculo_detail_screen.dart (que havia ficado com código de ImportDuplicatePolicy / RadioListTile) para restaurar a tela de detalhes do veículo com o seletor de motoristas ativos sinalizando restrições e bloqueio via VinculoRepository.
 
 Próximo passo imediato: Rodar novamente a análise/compilação (flutter analyze / build) e verificar se lib/presentation/screens/veiculos/veiculos_screen.dart compila sem o erro na linha 83.
+Alinhamento com VinculoRepository: VeiculoDetailScreen agora usa listarHistoricoDoMotorista(m.id) (filtrando v.isAtivo && v.veiculoId != veiculoAtual.id e lendo placaVeiculo/modeloVeiculo), além de DateHelper.estaVencido e motorista.exigeToxicologico, mantendo o bloqueio oficial em VinculoRepository.criarVinculo.
+
+Próximo passo imediato: Rodar flutter analyze --no-fatal-infos e confirmar que não há mais erros de compilação.
 
 ## 4. De Onde Paramos
 - As alterações geradas foram aplicadas no projeto e a compilação está sendo verificada.
