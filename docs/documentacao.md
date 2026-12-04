@@ -90,3 +90,33 @@ documentacao.md (estado atual, o que funciona e de onde paramos)
 arquitetura.md (stack, modelo SQLite, telas e convenções de código)
 
 DRS.md (se aplicável ao requisito ou regra de negócio que será alterada/adicionada)
+
+# Documentação Operacional e Memória do Projeto — Gestão de Frotas (`documentacao.md`)
+
+Última atualização: 2026-12-04
+
+## 1. Visão Geral do Estado Atual
+O aplicativo **Gestão de Frotas** é um sistema offline-first em Flutter/Dart (Material 3) com banco SQLite local (`PRAGMA foreign_keys = ON` e 5 tabelas: `veiculos`, `motoristas`, `vinculos`, `tributos`, `tributo_parcelas`), navegação responsiva entre celular (`< 600dp`) e tablet (`>= 600dp`), tela de Configurações com acesso via `Icons.settings` na `AppBar` e recarga de abas via `_versaoRecarga`.
+
+## 2. Alterações Implementadas / Geradas na Sessão
+- **`lib/presentation/screens/motoristas/motorista_form_screen.dart`**:
+  - Adicionado `_CpfInputFormatter` (`TextInputFormatter`) com máscara `000.000.000-00`, `maxLength: 14` (sem contador visual), limite estrito de **11 dígitos** (bloqueando digitação ou colagem além de 11 números) e preservação da posição do cursor conforme a contagem de dígitos anteriores ao cursor.
+  - Mantidas as integrações com `Validators.formatarCpf`, `Validators.limparCpf` e `Validators.validarCpf`.
+- **`lib/presentation/screens/veiculos/veiculo_detail_screen.dart`**:
+  - Adicionados `_montarItensSeletor` e `_MotoristaSeletorItem` para sinalizar no seletor de motoristas ativos restrições de **CNH vencida**, **exame toxicológico vencido** (categorias `C`, `D` e `E`) ou **vínculo ativo em outro veículo**, exibindo alerta visual no diálogo.
+  - Mantida a validação e o bloqueio definitivo em `VinculoRepository` (`_vinculoRepo.criarVinculo(...)`).
+- **`lib/core/services/csv_backup_service.dart` e `lib/presentation/screens/config/import_export_screen.dart` (RN04)**:
+  - Estruturada a opção para o gestor escolher entre **ignorar duplicados** (`ImportDuplicatePolicy.ignoreDuplicates`) ou **atualizar registros existentes** (`ImportDuplicatePolicy.updateExisting`) na importação.
+  - Mantida a normalização com zero à esquerda (`normalizeCpf` / `normalizeLeadingZero`) e a validação transacional de chaves estrangeiras dentro de transação com reversão em caso de falha.
+
+## 3. Status de Funcionamento, Compilação e Pendências
+- **Compilação:** Alterações aplicadas pelo usuário; compilação em andamento / aguardando retorno de eventuais erros de tipo, assinatura ou integração.
+- **Integração com códigos originais:** Como os trechos originais completos de `csv_backup_service.dart` e `import_export_screen.dart` não haviam sido colados antes da geração, pode ser necessário ajustar nomes exatos de métodos/tabelas/colunas do repositório e conferir o método de consulta de vínculos ativos por motorista no `VinculoRepository` (`listarAtivosDoMotorista`).
+- **Pontos da auditoria ainda em aberto para evolução:**
+  - Alinhar schema SQLite (`NOT NULL` em `telefone` e `validade_cnh`) com cargas higienizadas/incompletas.
+  - Avaliar recorte de período/filtros em `TributoRepository.obterResumo()`.
+  - Avaliar aviso visual explícito ao selecionar datas de vencimento nos formulários/lançamentos.
+
+## 4. De Onde Paramos
+- As alterações geradas foram aplicadas no projeto e a compilação está sendo verificada.
+- **Próximo passo imediato:** conferir o resultado da compilação; caso ocorra algum erro de compilação ou diferença de assinatura/integração com os arquivos originais, colar aqui para correção no arquivo completo e nova sincronização dos arquivos `.md`.
