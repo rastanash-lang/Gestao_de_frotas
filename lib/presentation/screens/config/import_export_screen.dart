@@ -11,12 +11,16 @@ class ImportExportScreen extends StatefulWidget {
 class _ImportExportScreenState extends State<ImportExportScreen> {
   final _service = CsvBackupService();
   bool _processando = false;
+  ImportDuplicatePolicy _politicaDuplicados =
+      ImportDuplicatePolicy.ignoreDuplicates;
   ResultadoImportacaoCsv? _ultimoResultado;
 
   Future<void> _executarImportacaoInteligente() async {
     setState(() => _processando = true);
     try {
-      final res = await _service.importarArquivoInteligente();
+      final res = await _service.importarArquivoInteligente(
+        politicaDuplicados: _politicaDuplicados,
+      );
       if (!mounted) return;
       final cancelado = res.tipoDetectado == 'Cancelado';
 
@@ -48,10 +52,13 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
   Future<void> _restaurarBackup() async {
     setState(() => _processando = true);
     try {
-      final res = await _service.restaurarBackupJson();
+      final res = await _service.restaurarBackupJson(
+        politicaDuplicados: _politicaDuplicados,
+      );
       if (!mounted) return;
       final cancelado = res.importados == 0 &&
           res.ignoradosDuplicados == 0 &&
+          res.atualizadosDuplicados == 0 &&
           res.erros == 0 &&
           res.mensagens.any((m) => m.contains('cancelada'));
 
@@ -70,7 +77,9 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Backup processado: ${res.importados} importados, ${res.ignoradosDuplicados} ignorados.',
+              'Backup processado: ${res.importados} importados, '
+              '${res.atualizadosDuplicados} atualizados, '
+              '${res.ignoradosDuplicados} ignorados.',
             ),
           ),
         );
@@ -95,7 +104,9 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
       if (!mounted) return;
       setState(() => _processando = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Backup JSON gerado para compartilhamento/salvamento.')),
+        const SnackBar(
+          content: Text('Backup JSON gerado para compartilhamento/salvamento.'),
+        ),
       );
     } catch (e, st) {
       debugPrint('Erro ao exportar backup: $e\n$st');
@@ -131,12 +142,43 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                   const SizedBox(height: 6),
                   const Text(
                     'Selecione o arquivo CSV de Vínculos, Tributos ou Parcelas (ou Veículos/Motoristas / JSON). '
-                    'O sistema identifica o destino automaticamente, valida vínculos com registros existentes e ignora duplicidades.',
+                    'O sistema identifica o destino automaticamente, valida vínculos com registros existentes e aplica a política de duplicidade escolhida.',
                     style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Política de registros duplicados (RN04):',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  SegmentedButton<ImportDuplicatePolicy>(
+                    segments: const [
+                      ButtonSegment<ImportDuplicatePolicy>(
+                        value: ImportDuplicatePolicy.ignoreDuplicates,
+                        label: Text('Ignorar duplicados'),
+                        icon: Icon(Icons.block),
+                      ),
+                      ButtonSegment<ImportDuplicatePolicy>(
+                        value: ImportDuplicatePolicy.updateExisting,
+                        label: Text('Atualizar existentes'),
+                        icon: Icon(Icons.sync),
+                      ),
+                    ],
+                    selected: <ImportDuplicatePolicy>{_politicaDuplicados},
+                    onSelectionChanged: _processando
+                        ? null
+                        : (selecao) {
+                            if (selecao.isNotEmpty) {
+                              setState(
+                                () => _politicaDuplicados = selecao.first,
+                              );
+                            }
+                          },
                   ),
                   const SizedBox(height: 14),
                   FilledButton.tonalIcon(
-                    onPressed: _processando ? null : _executarImportacaoInteligente,
+                    onPressed:
+                        _processando ? null : _executarImportacaoInteligente,
                     icon: _processando
                         ? const SizedBox(
                             width: 18,
@@ -188,7 +230,9 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                               )
                             : const Icon(Icons.backup),
                         label: Text(
-                          _processando ? 'Processando...' : 'Exportar Backup (.json)',
+                          _processando
+                              ? 'Processando...'
+                              : 'Exportar Backup (.json)',
                         ),
                       ),
                       OutlinedButton.icon(
@@ -212,12 +256,14 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                   children: [
                     const Text(
                       'Resultado da Operação',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 6),
                     Text('Destino detectado: ${res.tipoDetectado}'),
                     const SizedBox(height: 6),
                     Text('Importados: ${res.importados}'),
+                    Text('Duplicados atualizados: ${res.atualizadosDuplicados}'),
                     Text('Duplicados ignorados: ${res.ignoradosDuplicados}'),
                     Text('Erros: ${res.erros}'),
                     if (res.mensagens.isNotEmpty) ...[
