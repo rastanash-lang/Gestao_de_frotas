@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../core/utils/validators.dart';
-import '../../../data/database/database_helper.dart';
 import '../../../data/models/motorista_model.dart';
 import '../../../data/models/vinculo_model.dart';
 import '../../../data/repositories/motorista_repository.dart';
@@ -86,12 +85,29 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
 
   Future<void> _alternarStatusMotorista(MotoristaModel m) async {
     final novoStatus = m.status == 'Ativo' ? 'Inativo' : 'Ativo';
+    String avisoVinculo = '';
+
+    if (novoStatus == 'Inativo') {
+      final historico = await _vinculoRepo.listarHistoricoDoMotorista(m.id);
+      if (!mounted) return;
+      final vinculosAtivos = historico.where((v) => v.isAtivo).toList();
+      if (vinculosAtivos.isNotEmpty) {
+        final placas = vinculosAtivos
+            .map((v) => (v.placaVeiculo != null && v.placaVeiculo!.isNotEmpty)
+                ? v.placaVeiculo!
+                : v.veiculoId)
+            .join(', ');
+        avisoVinculo =
+            '\n\nAtenção: este motorista possui vínculo ativo com: $placas. Considere encerrar o vínculo antes ou após inativá-lo.';
+      }
+    }
+
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Alterar status do motorista'),
         content: Text(
-          'Deseja alterar o status de "${m.nome}" para "$novoStatus"?',
+          'Deseja alterar o status de "${m.nome}" para "$novoStatus"?$avisoVinculo',
         ),
         actions: [
           TextButton(
@@ -108,23 +124,24 @@ class _MotoristasScreenState extends State<MotoristasScreen> {
 
     if (confirmar != true) return;
 
-    final db = await DatabaseHelper.instance.database;
-    await db.update(
-      'motoristas',
-      {
-        'status': novoStatus,
-        'updated_at': DateHelper.nowIsoTimestamp(),
-        'sync_status': 0,
-      },
-      where: 'id = ?',
-      whereArgs: [m.id],
-    );
-
-    await _carregar();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Status de ${m.nome} atualizado para $novoStatus.')),
-    );
+    try {
+      await _motoristaRepo.atualizar(m.copyWith(status: novoStatus));
+      await _carregar();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Status de ${m.nome} atualizado para $novoStatus.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
   }
 
   Future<void> _abrirTelaDetalhesMotorista(MotoristaModel m) async {
