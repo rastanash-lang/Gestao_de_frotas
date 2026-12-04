@@ -1,1 +1,290 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:csv/csv.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../data/database/database_helper.dart';
+import '../utils/currency_helper.dart';
+import '../utils/date_helper.dart';
 
+enum TipoRelatorioFrota {
+  financeiroGeral,
+  ipva,
+}
+
+class ItemRelatorioTributo {
+  final String tributoId;
+  final String placa;
+  final String modelo;
+  final String tipoTributo;
+  final int anoExercicio;
+  final int totalParcelas;
+  final int parcelasPagas;
+  final double valorTotal;
+  final double valorPago;
+  final double valorPendente;
+  final double valorVencido;
+  final String statusGeral;
+
+  const ItemRelatorioTributo({
+    required this.tributoId,
+    required this.placa,
+    required this.modelo,
+    required this.tipoTributo,
+    required this.anoExercicio,
+    required this.totalParcelas,
+    required this.parcelasPagas,
+    required this.valorTotal,
+    required this.valorPago,
+    required this.valorPendente,
+    required this.valorVencido,
+    required this.statusGeral,
+  });
+}
+
+class RelatorioConsolidado {
+  final TipoRelatorioFrota tipo;
+  final String titulo;
+  final int? anoFiltro;
+  final double totalPago;
+  final double totalAPagar;
+  final double totalVencido;
+  final double totalGeral;
+  final List<ItemRelatorioTributo> itens;
+  final String textoResumo;
+
+  const RelatorioConsolidado({
+    required this.tipo,
+    required this.titulo,
+    this.anoFiltro,
+    required this.totalPago,
+    required this.totalAPagar,
+    required this.totalVencido,
+    required this.totalGeral,
+    required this.itens,
+    required this.textoResumo,
+  });
+}
+
+class RelatorioService {
+  final DatabaseHelper _dbHelper = DatabaseHelper.instance;
+
+  double _toDouble(dynamic v) {
+    if (v == null) return 0.0;
+    if (v is num) return v.toDouble();
+    final s = v.toString().trim().replaceAll(',', '.');
+    return double.tryParse(s) ?? 0.0;
+  }
+
+  int _toInt(dynamic v, {int fallback = 0}) {
+    if (v == null) return fallback;
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse(v.toString().trim()) ?? fallback;
+  }
+
+  Future<RelatorioConsolidado> gerarRelatorio({
+    required TipoRelatorioFrota tipo,
+    int? anoExercicio,
+  }) async {
+    final db = await _dbHelper.database;
+    final hojeIso = DateHelper.dateToIso(DateTime.now());
+
+    final whereParts = <String>[];
+    final whereArgs = <dynamic>[];
+
+    if (tipo == TipoRelatorioFrota.ipva) {
+      whereParts.add("UPPER(TRIM(t.tipo_tributo)) LIKE '%IPVA%'");
+    }
+
+    if (anoExercicio != null) {
+      whereParts.add('t.ano_exercicio = ?');
+      whereArgs.add(anoExercicio);
+    }
+
+    final whereSql =
+        whereParts.isEmpty ? '' : 'WHERE ${whereParts.join(' AND ')}';
+
+    final tributosRows = await db.rawQuery('''
+      SELECT
+        t.id,
+        t.veiculo_id,
+        t.tipo_tributo,
+        t.ano_exercicio,
+        t.total_parcelas,
+        t.valor_total,
+        t.status_geral,
+        v.placa,
+        v.modelo
+      FROM tributos t
+      LEFT JOIN veiculos v ON v.id = t.veiculo_id
+      $whereSql
+      ORDER BY t.ano_exercicio DESC, v.placa ASC, t.tipo_tributo ASC
+    ''', whereArgs);
+
+    final parcelasRows = await db.query('tributo_parcelas');
+
+    final Map<String, List>> parcelasPorTributo = {};
+    for (final p in parcelasRows) {
+      final tId = (p['tributo_id'] ?? '').toString();
+      if (tId.isEmpty) continue;
+      parcelasPorTributo.putIfAbsent(tId, () => []).add(p);
+    }
+
+    double somaPago = 0.0;
+    double somaAPagar = 0.0;
+    double somaVencido = 0.0;
+    double somaGeral = 0.0;
+
+    final itens = <ItemRelatorioTributo>[];
+
+    for (final row in tributosRows) {
+      final tId = (row['id'] ?? '').toString();
+      final placa = (row['placa'] ?? 'Sem Placa').toString();
+      final modelo = (row['modelo'] ?? '').toString();
+      final tipoTrib = (row['tipo_tributo'] ?? 'Tributo').toString();
+      final ano = _toInt(row['ano_exercicio'], fallback: DateTime.now().year);
+      final totalParc = _toInt(row['total_parcelas'], fallback: 1);
+      final valorTotal = _toDouble(row['valor_total']);
+      final statusGeral = (row['status_geral'] ?? 'Em Aberto').toString();
+
+      final parcelas = parcelasPorTributo[tId] ?? const [];
+
+      double pagoItem = 0.0;
+      double pendenteItem = 0.0;
+      double vencidoItem = 0.0;
+      int pagasCount = 0;
+
+      if (parcelas.isNotEmpty) {
+        for (final p in parcelas) {
+          final valorParc = _toDouble(p['valor_parcela']);
+          final statusParc = (p['status'] ?? '').toString().toLowerCase();
+          final dataPag = (p['data_pagamento'] ?? '').toString().trim();
+          final dataVenc = (p['data_vencimento'] ?? '').toString().trim();
+
+          final estaPago = statusParc == 'pago' || dataPag.isNotEmpty;
+          if (estaPago) {
+            pagoItem += valorParc;
+            pagasCount++;
+          } else {
+            final estaVencida = statusParc == 'vencido' ||
+                (dataVenc.isNotEmpty && dataVenc.compareTo(hojeIso) < 0);
+            if (estaVencida) {
+              vencidoItem += valorParc;
+            } else {
+              pendenteItem += valorParc;
+            }
+          }
+        }
+      } else {
+        final totalCalculado = valorTotal > 0 ? valorTotal : 0.0;
+        if (statusGeral.toLowerCase() == 'pago' ||
+            statusGeral.toLowerCase() == 'quitado') {
+          pagoItem = totalCalculado;
+          pagasCount = totalParc;
+        } else {
+          pendenteItem = totalCalculado;
+        }
+      }
+
+      final valorEfetivo =
+          valorTotal > 0 ? valorTotal : (pagoItem + pendenteItem + vencidoItem);
+
+      somaPago += pagoItem;
+      somaAPagar += pendenteItem;
+      somaVencido += vencidoItem;
+      somaGeral += valorEfetivo;
+
+      itens.add(
+        ItemRelatorioTributo(
+          tributoId: tId,
+          placa: placa,
+          modelo: modelo,
+          tipoTributo: tipoTrib,
+          anoExercicio: ano,
+          totalParcelas: parcelas.isNotEmpty ? parcelas.length : totalParc,
+          parcelasPagas: pagasCount,
+          valorTotal: valorEfetivo,
+          valorPago: pagoItem,
+          valorPendente: pendenteItem,
+          valorVencido: vencidoItem,
+          statusGeral: statusGeral,
+        ),
+      );
+    }
+
+    final tituloBase = tipo == TipoRelatorioFrota.ipva
+        ? 'Relatório de IPVA'
+        : 'Relatório Financeiro';
+    final titulo =
+        anoExercicio != null ? '$tituloBase ($anoExercicio)' : tituloBase;
+
+    final buffer = StringBuffer()
+      ..writeln(titulo)
+      ..writeln('Registros: ${itens.length}')
+      ..writeln('Total Geral: ${CurrencyHelper.formatar(somaGeral)}')
+      ..writeln('Pago: ${CurrencyHelper.formatar(somaPago)}')
+      ..writeln('A Pagar: ${CurrencyHelper.formatar(somaAPagar)}')
+      ..writeln('Vencido: ${CurrencyHelper.formatar(somaVencido)}');
+
+    return RelatorioConsolidado(
+      tipo: tipo,
+      titulo: titulo,
+      anoFiltro: anoExercicio,
+      totalPago: somaPago,
+      totalAPagar: somaAPagar,
+      totalVencido: somaVencido,
+      totalGeral: somaGeral,
+      itens: itens,
+      textoResumo: buffer.toString().trim(),
+    );
+  }
+
+  Future<void> exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
+    final linhas = <List<dynamic>>[
+      [
+        'tributo_id',
+        'placa',
+        'modelo',
+        'tipo_tributo',
+        'ano_exercicio',
+        'parcelas_pagas',
+        'total_parcelas',
+        'valor_total',
+        'valor_pago',
+        'valor_a_pagar',
+        'valor_vencido',
+        'status_geral',
+      ],
+      for (final item in relatorio.itens)
+        [
+          item.tributoId,
+          item.placa,
+          item.modelo,
+          item.tipoTributo,
+          item.anoExercicio,
+          item.parcelasPagas,
+          item.totalParcelas,
+          item.valorTotal.toStringAsFixed(2),
+          item.valorPago.toStringAsFixed(2),
+          item.valorPendente.toStringAsFixed(2),
+          item.valorVencido.toStringAsFixed(2),
+          item.statusGeral,
+        ],
+    ];
+
+    final csvConteudo = const ListToCsvConverter().convert(linhas);
+    final prefixo =
+        relatorio.tipo == TipoRelatorioFrota.ipva ? 'relatorio_ipva' : 'relatorio_financeiro';
+    final nomeArquivo = '${prefixo}_${DateTime.now().millisecondsSinceEpoch}.csv';
+
+    final dir = await getTemporaryDirectory();
+    final arquivo = File('${dir.path}/$nomeArquivo');
+    await arquivo.writeAsString('\uFEFF$csvConteudo', encoding: utf8);
+
+    await Share.shareXFiles(
+      [XFile(arquivo.path)],
+      text: relatorio.titulo,
+    );
+  }
+}
