@@ -144,6 +144,17 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
     final veiculo = _veiculo;
     if (veiculo == null) return;
 
+    if (veiculo.status != 'Ativo') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'O veículo ${veiculo.placa} está "${veiculo.status}". Apenas veículos Ativos podem receber vínculo.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final motoristasAtivos =
         await _motoristaRepo.listarTodos(statusFiltro: 'Ativo');
     if (!mounted) return;
@@ -421,26 +432,56 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Motoristas Vinculados (Ativos)',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      const Expanded(
+                        child: Text(
+                          'Motoristas Vinculados (Ativos)',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       FilledButton.tonalIcon(
-                        onPressed: _abrirDialogoVincular,
+                        onPressed: v.status == 'Ativo'
+                            ? _abrirDialogoVincular
+                            : null,
                         icon: const Icon(Icons.person_add),
                         label: const Text('Vincular'),
                       ),
                     ],
                   ),
+                  if (v.status != 'Ativo') ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Veículo "${v.status}": apenas veículos Ativos permitem novos vínculos.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.amber.shade900,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   if (_vinculosAtivos.isEmpty)
-                    const Card(
+                    Card(
                       child: Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('Nenhum motorista vinculado no momento.'),
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Nenhum motorista vinculado no momento.',
+                            ),
+                            if (v.status == 'Ativo') ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _abrirDialogoVincular,
+                                icon: const Icon(Icons.person_add),
+                                label: const Text('Vincular motorista'),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     )
                   else
