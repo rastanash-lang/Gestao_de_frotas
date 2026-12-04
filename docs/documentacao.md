@@ -122,6 +122,7 @@ Próximo passo imediato: Rodar novamente a análise/compilação (flutter analyz
 Alinhamento com VinculoRepository: VeiculoDetailScreen agora usa listarHistoricoDoMotorista(m.id) (filtrando v.isAtivo && v.veiculoId != veiculoAtual.id e lendo placaVeiculo/modeloVeiculo), além de DateHelper.estaVencido e motorista.exigeToxicologico, mantendo o bloqueio oficial em VinculoRepository.criarVinculo.
 
 Próximo passo imediato: Rodar flutter analyze --no-fatal-infos e confirmar que não há mais erros de compilação.
+Varredura P0 executada: Concluída a varredura de navegação e buracos de fluxo (escopo P0, sem alterações diretas destrutivas)
 
 ## 4. De Onde Paramos
 - As alterações geradas foram aplicadas no projeto e a compilação está sendo verificada.
