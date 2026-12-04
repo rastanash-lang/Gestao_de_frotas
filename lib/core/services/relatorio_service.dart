@@ -129,9 +129,7 @@ class RelatorioService {
     return int.tryParse(v.toString().trim()) ?? fallback;
   }
 
-  Future> _mapearMotoristasPorVeiculo(
-    DatabaseExecutor db,
-  ) async {
+  _mapearMotoristasPorVeiculo(DatabaseExecutor db) async {
     final rows = await db.rawQuery('''
       SELECT
         v.veiculo_id,
@@ -173,7 +171,7 @@ class RelatorioService {
     return mapa;
   }
 
-  Future<RelatorioConsolidado> gerarRelatorio({
+  gerarRelatorio({
     required TipoRelatorioFrota tipo,
     int? anoExercicio,
   }) async {
@@ -407,7 +405,7 @@ class RelatorioService {
     return grupos;
   }
 
-  Future<void> exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
+  exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
     final linhas = <List<dynamic>>[
       [
         'tributo_id',
