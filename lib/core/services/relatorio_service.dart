@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:csv/csv.dart';
@@ -142,7 +141,7 @@ class RelatorioService {
       ORDER BY v.ativo DESC, v.data_inicio DESC
     ''');
 
-    final mapa = <String, _InfoMotoristaVeiculo>{};
+    final mapa = {};
     for (final row in rows) {
       final veiculoId = (row['veiculo_id'] ?? '').toString().trim();
       if (veiculoId.isEmpty) continue;
@@ -153,13 +152,14 @@ class RelatorioService {
       final motoristaId = (row['motorista_id'] ?? '').toString().trim();
       final ativo = _toInt(row['ativo']) == 1;
 
-      if (!mapa.containsKey(veiculoId)) {
+      final atual = mapa[veiculoId];
+      if (atual == null) {
         mapa[veiculoId] = _InfoMotoristaVeiculo(
           motoristaId: motoristaId.isEmpty ? null : motoristaId,
           nome: nomeRaw,
           origemVinculo: ativo ? 'Vínculo ativo' : 'Último vínculo',
         );
-      } else if (ativo && mapa[veiculoId]!.origemVinculo != 'Vínculo ativo') {
+      } else if (ativo && atual.origemVinculo != 'Vínculo ativo') {
         mapa[veiculoId] = _InfoMotoristaVeiculo(
           motoristaId: motoristaId.isEmpty ? null : motoristaId,
           nome: nomeRaw,
@@ -178,8 +178,8 @@ class RelatorioService {
     final db = await _dbHelper.database;
     final hojeIso = DateHelper.dateToIso(DateTime.now());
 
-    final whereParts = <String>[];
-    final whereArgs = <dynamic>[];
+    final whereParts = [];
+    final whereArgs = [];
 
     if (tipo == TipoRelatorioFrota.ipva) {
       whereParts.add("UPPER(TRIM(t.tipo_tributo)) LIKE '%IPVA%'");
@@ -213,9 +213,9 @@ class RelatorioService {
     final parcelasRows = await db.query('tributo_parcelas');
     final motoristasPorVeiculo = tipo == TipoRelatorioFrota.ipva
         ? await _mapearMotoristasPorVeiculo(db)
-        : <String, _InfoMotoristaVeiculo>{};
+        : {};
 
-    final parcelasPorTributo = <String, List>>{};
+    final parcelasPorTributo = {};
     for (final p in parcelasRows) {
       final tId = (p['tributo_id'] ?? '').toString();
       if (tId.isEmpty) continue;
@@ -333,7 +333,7 @@ class RelatorioService {
       buffer.writeln('Motoristas no IPVA: ${gruposPorMotorista.length}');
       for (final g in gruposPorMotorista) {
         buffer.writeln(
-          '- ${g.motoristaNome}: ${CurrencyHelper.formatar(g.totalGeral)} '
+          '- ${g.motoristaNome}:${CurrencyHelper.formatar(g.totalGeral)} '
           '(Pago: ${CurrencyHelper.formatar(g.totalPago)} | '
           'A pagar: ${CurrencyHelper.formatar(g.totalAPagar)} | '
           'Vencido: ${CurrencyHelper.formatar(g.totalVencido)})',
@@ -358,13 +358,13 @@ class RelatorioService {
   List<GrupoIpvaMotorista> _agruparIpvaPorMotorista(
     List<ItemRelatorioTributo> itens,
   ) {
-    final porChave = <String, List<ItemRelatorioTributo>>{};
+    final porChave = {};
 
     for (final item in itens) {
       final chave = (item.motoristaId != null && item.motoristaId!.isNotEmpty)
           ? 'id:${item.motoristaId}'
           : 'nome:${item.motoristaNome}';
-      porChave.putIfAbsent(chave, () => []).add(item);
+      porChave.putIfAbsent(chave, () => <ItemRelatorioTributo>[]).add(item);
     }
 
     final grupos = <GrupoIpvaMotorista>[];
@@ -399,14 +399,16 @@ class RelatorioService {
     grupos.sort((a, b) {
       if (a.motoristaNome == 'Sem motorista vinculado') return 1;
       if (b.motoristaNome == 'Sem motorista vinculado') return -1;
-      return a.motoristaNome.toLowerCase().compareTo(b.motoristaNome.toLowerCase());
+      return a.motoristaNome
+          .toLowerCase()
+          .compareTo(b.motoristaNome.toLowerCase());
     });
 
     return grupos;
   }
 
   exportarRelatorioCsv(RelatorioConsolidado relatorio) async {
-    final linhas = <List<dynamic>>[
+    final linhas = [
       [
         'tributo_id',
         'motorista_id',
@@ -447,19 +449,3 @@ class RelatorioService {
     ];
 
     final csvConteudo = const ListToCsvConverter().convert(linhas);
-    final prefixo = relatorio.tipo == TipoRelatorioFrota.ipva
-        ? 'relatorio_ipva'
-        : 'relatorio_financeiro';
-    final nomeArquivo =
-        '${prefixo}_${DateTime.now().millisecondsSinceEpoch}.csv';
-
-    final dir = await getTemporaryDirectory();
-    final arquivo = File('${dir.path}/$nomeArquivo');
-    await arquivo.writeAsString('\uFEFF$csvConteudo', encoding: utf8);
-
-    await Share.shareXFiles(
-      [XFile(arquivo.path)],
-      text: relatorio.titulo,
-    );
-  }
-}
