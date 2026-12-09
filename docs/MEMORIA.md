@@ -85,6 +85,47 @@ Quando o usuário iniciar um novo chat chamando esta skill e citando os arquivos
 1. **Cache Síncrono de Conformidade:** `ConfiguracaoRepository.atual` mantém os parâmetros em memória desde o `main()` para que validações de UI (`_exigeToxicologico`) e regras de negócio operem sem latência assíncrona.
 2. **Injeção de Manifest via Python:** Qualquer nova permissão Android (ex.: `android.permission.CAMERA`) deve ser inserida exclusivamente em `scripts/config_android.py`, mantendo o repositório limpo sem arquivos nativos gerados.
 3. **Integridade Referencial:** Exclusão de veículo propaga `ON DELETE CASCADE` para vínculos e tributos; exclusão de motorista possui `ON DELETE RESTRICT` enquanto houver vínculo registrado.
+4. # MEMÓRIA TÉCNICA DO PROJETO — GESTÃO DE FROTAS (OFFLINE-FIRST)
+
+## 1. Visão Geral e Stack Tecnológica
+- **Aplicação:** Sistema de Gestão de Frotas, Motoristas, Vínculos e Obrigações Financeiras/Tributárias.
+- **Framework:** Flutter 3.x / Dart (Material 3, localização `pt_BR`).
+- **Persistência:** 100% Local / Offline-First via **SQLite** (`sqflite`), arquivo `gestao_frotas.db` (versão atual: `2`).
+- **Bibliotecas Principais:**
+  - `sqflite` & `path`: Persistência relacional local.
+  - `mobile_scanner: ^6.0.2`: Leitura de QR Code via câmera nativa (CameraX + MLKit).
+  - `wakelock_plus: ^1.2.8`: Mantém a tela ativa durante o escaneamento da CNH.
+  - `flutter_local_notifications`: Alertas locais agendados.
+  - `intl`: Formatação de datas e moedas em `pt_BR`.
+- **Build & CI/CD:** GitHub Actions (`.github/workflows/build-apk.yml`). O repositório **não versiona** a pasta `android/`; ela é gerada em tempo de compilação e configurada pelo script Python `scripts/config_android.py` (permissões, `compileSdk = 36`, `targetSdk = 36`, `coreLibraryDesugaring`, dependência empacotada `com.google.mlkit:barcode-scanning:17.3.0` e regras `proguard-rules.pro` para o build Release).
+
+## 2. Estrutura de Diretórios (`lib/`)
+- `lib/main.dart`: Inicialização do `intl`, abertura do banco SQLite, pré-carregamento síncrono de `ConfiguracaoRepository` em memória, inicialização de notificações locais e navegação adaptativa (`AdaptiveScaffold` com recarga reativa via `_versaoRecarga`).
+- `lib/core/services/`:
+  - `cnh_qr_parser_service.dart`: Extração de CPF (11 dígitos), Nome, Categoria e Data de Validade a partir do payload do QR Code da CNH física (binário compactado em **Zlib / padrão VIO-SERPRO** via `rawBytes`) ou CNH Digital (CDT).
+  - `csv_backup_service.dart`: Importação inteligente de CSV/JSON com políticas de duplicidade (`ignoreDuplicates` e `updateExisting`) e exportação/restauração de backup completo `.json`.
+  - `notification_service.dart`: Agendamento de alertas locais (`flutter_local_notifications`).
+- `lib/core/utils/`:
+  - `date_helper.dart`: Formatação ISO (`YYYY-MM-DD`), timestamps e cálculo de vencimentos/semáforo.
+  - `validators.dart`: Validação matemática de CPF, limpeza (`limparCpf`) e máscara (`formatarCpf`).
+- `lib/data/database/database_helper.dart`: Singleton `DatabaseHelper.instance` gerenciando as 6 tabelas SQLite, chaves estrangeiras (`PRAGMA foreign_keys = ON`) e migrações (`onUpgrade`).
+- `lib/data/models/`: Modelos imutáveis com `toMap()`, `fromMap()` e `copyWith()` (`VeiculoModel`, `MotoristaModel`, `VinculoModel`, `TributoModel`, `TributoParcelaModel`).
+- `lib/data/repositories/`:
+  - `configuracao_repository.dart`: Persistência da tabela `configuracoes_conformidade` (`id = 1`) e cache estático `ConfiguracaoRepository.atual`.
+  - `veiculo_repository.dart`, `motorista_repository.dart`, `vinculo_repository.dart`, `tributo_repository.dart`.
+- `lib/presentation/screens/`:
+  - `dashboard/dashboard_screen.dart`: Visão geral de frota, indicadores financeiros e alertas de vencimento.
+  - `veiculos/veiculos_screen.dart`: Listagem, cadastro e detalhes de veículos.
+  - `motoristas/motoristas_screen.dart`, `motorista_form_screen.dart` (com máscara de CPF e leitura de QR Code) e `cnh_scanner_screen.dart` (câmera via `mobile_scanner`, zoom deslizante, lanterna, trava de retrato, inversão opcional e `wakelock_plus`).
+  - `financeiro/financeiro_screen.dart`: Controle de tributos (IPVA, Licenciamento, Seguro, etc.) e parcelas.
+  - `config/import_export_screen.dart`: Configurações de Parâmetros de Conformidade, Importação CSV e Backup/Restauração JSON.
+- `lib/presentation/widgets/`:
+  - `adaptive_scaffold.dart`: Barra de navegação responsiva (BottomNavigationBar / NavigationRail).
+  - `parametros_conformidade_card.dart`: Card interativo para configuração dinâmica de prazos de alerta, tolerância de CNH, categorias de toxicológico e trava de vínculo.
+
+## 3. Decisões Arquiteturais Consolidadas
+1. **Cache Síncrono de Conformidade:** `ConfiguracaoRepository.atual` mantém os parâmetros em memória desde o `main()` para que validações de UI (`_exigeToxicologico`) e regras de negócio operem sem latência assíncrona.
+2. **Decodificação Binária Zlib da CNH:** Como o QR Code da CNH física utiliza compressão Zlib (assinaturas `0x78 0x9C` / `0x78 0xDA`), o scanner captura tanto `rawValue` quanto `raw
 
 ### De Onde Paramos
 - As alterações de layout em `VeiculoDetailScreen`, itens clicáveis com atualização de status em `DashboardScreen`, detalhes e alteração de status em `MotoristasScreen` e relatórios no `FinanceiroScreen` foram aplicadas e o build/compilação obteve êxito.
