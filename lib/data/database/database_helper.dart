@@ -1,5 +1,7 @@
+import '../repositories/configuracao_repository.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
