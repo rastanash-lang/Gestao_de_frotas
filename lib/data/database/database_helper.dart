@@ -1,7 +1,6 @@
-import '../repositories/configuracao_repository.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
-
+import '../repositories/configuracao_repository.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -26,7 +25,14 @@ class DatabaseHelper {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: _createDB,
+      onUpgrade: _upgradeDB,
     );
+  }
+
+  Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await ConfiguracaoRepository.criarTabela(db);
+    }
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -110,6 +116,9 @@ class DatabaseHelper {
         FOREIGN KEY (tributo_id) REFERENCES tributos (id) ON DELETE CASCADE
       )
     ''');
+
+    // 6ª Tabela: Parâmetros de Conformidade
+    await ConfiguracaoRepository.criarTabela(db);
 
     // Índices para consultas rápidas de dashboard e alertas
     await db.execute('CREATE INDEX idx_veiculos_placa ON veiculos(placa)');
