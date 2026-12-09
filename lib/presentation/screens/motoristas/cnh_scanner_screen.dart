@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../core/services/cnh_qr_parser_service.dart';
@@ -15,12 +16,16 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,
+    cameraResolution: const Size(1920, 1080),
   );
 
+  final ImagePicker _picker = ImagePicker();
+
   bool _processado = false;
+  bool _analisandoFoto = false;
   bool _inverterVertical = false;
   bool _espelharHorizontal = false;
-  double _zoom = 0.25; // Leve zoom inicial (ideal para QR Code pequeno da CNH)
+  double _zoom = 0.2;
 
   @override
   void initState() {
@@ -70,6 +75,44 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
     }
   }
 
+  Future<void> _lerDeFoto(ImageSource origem) async {
+    if (_analisandoFoto || _processado) return;
+
+    try {
+      final arquivo = await _picker.pickImage(
+        source: origem,
+        imageQuality: 100,
+      );
+      if (arquivo == null || !mounted) return;
+
+      setState(() => _analisandoFoto = true);
+
+      final captura = await _controller.analyzeImage(arquivo.path);
+      if (!mounted) return;
+
+      if (captura != null && captura.barcodes.isNotEmpty) {
+        _processarLeitura(captura);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Nenhum QR Code identificado na foto. Tente aproximar mais e garantir boa iluminação sem reflexo no plástico.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao analisar imagem: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _analisandoFoto = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scannerWidget = MobileScanner(
@@ -100,7 +143,7 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Verifique se a permissão de câmera está ativada nas configurações do aparelho.\n($detalhe)',
+                  'Use o botão "Fotografar QR" abaixo ou verifique a permissão de câmera.\n($detalhe)',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: Colors.white70,
@@ -161,8 +204,8 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
           IgnorePointer(
             child: Center(
               child: Container(
-                width: 260,
-                height: 260,
+                width: 220,
+                height: 220,
                 decoration: BoxDecoration(
                   border: Border.all(
                     color: Theme.of(context).colorScheme.primary,
@@ -173,12 +216,29 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
               ),
             ),
           ),
+          if (_analisandoFoto)
+            Container(
+              color: Colors.black54,
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 12),
+                    Text(
+                      'Lendo QR Code da foto...',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
               width: double.infinity,
               color: Colors.black87,
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -189,7 +249,7 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
                         child: Slider(
                           value: _zoom,
                           min: 0.0,
-                          max: 0.8,
+                          max: 0.7,
                           onChanged: (val) {
                             setState(() => _zoom = val);
                             _controller.setZoomScale(val);
@@ -200,9 +260,37 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
                     ],
                   ),
                   const Text(
-                    'Aproxime o QR Code da CNH dentro do quadrado e ajuste o zoom se precisar focar.',
-                    style: TextStyle(color: Colors.white, fontSize: 13),
+                    'QR Code muito pequeno? Tire uma foto nítida em alta resolução ou importe da galeria:',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
                     textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _analisandoFoto
+                              ? null
+                              : () => _lerDeFoto(ImageSource.camera),
+                          icon: const Icon(Icons.camera_alt, size: 18),
+                          label: const Text('Fotografar QR'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white38),
+                          ),
+                          onPressed: _analisandoFoto
+                              ? null
+                              : () => _lerDeFoto(ImageSource.gallery),
+                          icon: const Icon(Icons.photo_library, size: 18),
+                          label: const Text('Galeria / Print'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
