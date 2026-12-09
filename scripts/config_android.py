@@ -26,6 +26,14 @@ def atualizar_manifest():
             '    <uses-permission android:name="android.permission.CAMERA"/>\n    <application',
         )
 
+    mlkit_meta = """
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode" />
+    """
+    if "com.google.mlkit.vision.DEPENDENCIES" not in c:
+        c = c.replace("</application>", mlkit_meta + "\n    </application>")
+
     receivers = """
     <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
     <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -44,7 +52,24 @@ def atualizar_manifest():
         f.write(c)
 
 
+def criar_proguard_rules():
+    os.makedirs("android/app", exist_ok=True)
+    proguard_path = "android/app/proguard-rules.pro"
+    rules = """# Regras para manter MLKit, CameraX e mobile_scanner no build Release
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class androidx.camera.** { *; }
+-keep class dev.steenbakker.mobile_scanner.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn androidx.camera.**
+"""
+    with open(proguard_path, "w", encoding="utf-8") as f:
+        f.write(rules)
+
+
 def atualizar_app_gradle():
+    criar_proguard_rules()
+
     for grad in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
         if not os.path.exists(grad):
             continue
@@ -52,13 +77,14 @@ def atualizar_app_gradle():
         with open(grad, "r", encoding="utf-8") as f:
             gc = f.read()
 
+        is_kts = grad.endswith(".kts")
+
         gc = re.sub(r"compileSdk\s*=.*", "compileSdk = 36", gc)
         gc = re.sub(r"compileSdkVersion\s+.*", "compileSdkVersion 36", gc)
         gc = re.sub(r"targetSdk\s*=.*", "targetSdk = 36", gc)
         gc = re.sub(r"targetSdkVersion\s+.*", "targetSdkVersion 36", gc)
 
         if "coreLibraryDesugaring" not in gc:
-            is_kts = grad.endswith(".kts")
             desug_dep = (
                 '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")'
                 if is_kts
@@ -78,6 +104,32 @@ def atualizar_app_gradle():
                 gc = gc.replace("dependencies {", f"dependencies {{\n{desug_dep}")
             else:
                 gc += f"\ndependencies {{\n{desug_dep}\n}}\n"
+
+        # Empacota o leitor de barcode do MLKit localmente no APK (evita falha offline/Play Services)
+        if "com.google.mlkit:barcode-scanning" not in gc:
+            mlkit_dep = (
+                '    implementation("com.google.mlkit:barcode-scanning:17.3.0")'
+                if is_kts
+                else '    implementation "com.google.mlkit:barcode-scanning:17.3.0"'
+            )
+            if "dependencies {" in gc:
+                gc = gc.replace("dependencies {", f"dependencies {{\n{mlkit_dep}")
+            else:
+                gc += f"\ndependencies {{\n{mlkit_dep}\n}}\n"
+
+        # Garante regras do ProGuard no buildTypes release
+        if "proguard-rules.pro" not in gc:
+            proguard_cfg = (
+                '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+                if is_kts
+                else '            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"'
+            )
+            gc = re.sub(
+                r"(release\s*\{)",
+                f"\\1\n{proguard_cfg}",
+                gc,
+                count=1,
+            )
 
         with open(grad, "w", encoding="utf-8") as f:
             f.write(gc)
