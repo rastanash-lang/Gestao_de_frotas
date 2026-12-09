@@ -26,6 +26,8 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
   bool _inverterVertical = false;
   bool _espelharHorizontal = false;
   double _zoom = 0.2;
+  String _statusLeitura =
+      'Aponte para o QR Code ou use "Fotografar QR" abaixo.';
 
   @override
   void initState() {
@@ -70,8 +72,15 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
 
         if (!mounted) return;
         Navigator.of(context).pop(dados);
-        break;
+        return;
       }
+    }
+
+    if (capture.barcodes.isNotEmpty && mounted) {
+      setState(() {
+        _statusLeitura =
+            'Código detectado sem conteúdo legível. Tente melhorar o foco ou fotografar.';
+      });
     }
   }
 
@@ -85,7 +94,10 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
       );
       if (arquivo == null || !mounted) return;
 
-      setState(() => _analisandoFoto = true);
+      setState(() {
+        _analisandoFoto = true;
+        _statusLeitura = 'Analisando imagem em alta resolução...';
+      });
 
       final captura = await _controller.analyzeImage(arquivo.path);
       if (!mounted) return;
@@ -93,10 +105,14 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
       if (captura != null && captura.barcodes.isNotEmpty) {
         _processarLeitura(captura);
       } else {
+        setState(() {
+          _statusLeitura =
+              'Nenhum QR Code identificado na foto. Aproxime mais sem reflexo.';
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Nenhum QR Code identificado na foto. Tente aproximar mais e garantir boa iluminação sem reflexo no plástico.',
+              'Nenhum QR Code identificado na foto. Tente aproximar mais e evitar reflexo no plástico.',
             ),
           ),
         );
@@ -259,9 +275,9 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
                       const Icon(Icons.zoom_in, color: Colors.white70, size: 20),
                     ],
                   ),
-                  const Text(
-                    'QR Code muito pequeno? Tire uma foto nítida em alta resolução ou importe da galeria:',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  Text(
+                    _statusLeitura,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 10),
