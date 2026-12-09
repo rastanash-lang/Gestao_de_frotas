@@ -11,6 +11,7 @@ def atualizar_manifest():
         c = f.read()
 
     perms = """
+    <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -19,6 +20,11 @@ def atualizar_manifest():
     """
     if "POST_NOTIFICATIONS" not in c:
         c = c.replace("<application", perms + "\n    <application")
+    elif "android.permission.CAMERA" not in c:
+        c = c.replace(
+            "<application",
+            '    <uses-permission android:name="android.permission.CAMERA"/>\n    <application',
+        )
 
     receivers = """
     <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
