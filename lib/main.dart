@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'data/database/database_helper.dart';
+import 'data/repositories/configuracao_repository.dart';
 import 'presentation/screens/config/import_export_screen.dart';
 import 'presentation/screens/dashboard/dashboard_screen.dart';
 import 'presentation/screens/financeiro/financeiro_screen.dart';
@@ -15,6 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('pt_BR', null);
   await DatabaseHelper.instance.database;
+  await ConfiguracaoRepository(() => DatabaseHelper.instance.database).carregar();
   await NotificationService.instance.inicializar();
 
   runApp(const GestaoFrotasApp());
