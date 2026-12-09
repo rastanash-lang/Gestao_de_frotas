@@ -118,5 +118,44 @@ Sempre que uma nova permissão nativa ou ajuste de Gradle for necessário:
    - `android.permission.POST_NOTIFICATIONS`
    - `android.permission.SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`
    - `android.permission.RECEIVE_BOOT_COMPLETED` / `VIBRATE`
+   - # MANUAL TÉCNICO E DE OPERAÇÃO — GESTÃO DE FROTAS
+
+## 1. Guia Rápido de Uso
+
+### 1.1. Dashboard (Tela Inicial)
+- Apresenta o resumo quantitativo da frota ativa, motoristas regulares, compromissos financeiros em aberto e a lista de **Próximos Vencimentos** (CNH, Exame Toxicológico, Tacógrafo, Vistoria e Parcelas de Tributos).
+- Ao retornar de qualquer cadastro ou alteração na tela de Configurações, os indicadores são recalculados automaticamente.
+
+### 1.2. Cadastro de Motorista com QR Code da CNH
+1. Acesse a aba **Motoristas** e toque em **Novo Motorista** (ou edite um motorista existente).
+2. Toque no botão **Escanear QR Code da CNH** no topo do formulário.
+3. Posicione a câmera a cerca de **20 cm** do QR Code no verso da CNH física (ou no PDF da Carteira Digital de Trânsito - CDT) e utilize a **barra de zoom** na parte inferior para enquadrar e focar os pontos do código com nitidez.
+   - A tela permanecerá acesa automaticamente durante toda a leitura.
+   - Caso necessário, utilize os botões superiores para acionar a **lanterna**, **alternar câmera** ou **inverter a imagem (180°)**.
+4. Assim que o aparelho vibrar confirmando a leitura, o formulário será preenchido automaticamente com **CPF**, **Nome**, **Categoria** e **Validade da CNH**.
+5. Confira os dados, informe o telefone/WhatsApp e a validade do Exame Toxicológico (quando exigido pela categoria) e toque em **Salvar Motorista**.
+
+### 1.3. Parâmetros de Conformidade (Menu Configurações -> Ícone Engrenagem)
+Na parte superior da tela **Configurações e Backup**, o cartão **Parâmetros de Conformidade** permite ajustar as regras operacionais da empresa:
+- **Alerta Amarelo (dias):** Define com quantos dias de antecedência um documento entra em estado de atenção.
+- **Alerta Crítico (dias):** Define a janela de urgência máxima antes do vencimento.
+- **Tolerância após vencimento CNH (dias):** Define quantos dias após o vencimento da CNH o motorista ainda pode operar (`0` = vence no dia; `30` = prazo legal de renovação).
+- **Categorias que exigem Exame Toxicológico:** Selecione os chips (`A`, `B`, `C`, `D`, `E`) para determinar quais categorias tornam o exame obrigatório no cadastro e na auditoria.
+- **Bloquear vínculo com documento vencido:** Quando ativado, impede vincular motoristas irregulares a veículos.
+- Toque em **Salvar Parâmetros** para gravar no SQLite e atualizar a memória do aplicativo.
+
+### 1.4. Importação CSV e Backup JSON
+- **Importação Inteligente:** Selecione qualquer arquivo `.csv` estruturado (Veículos, Motoristas, Vínculos, Tributos ou Parcelas). Escolha entre *Ignorar duplicados* ou *Atualizar existentes* antes de importar.
+- **Backup e Restauração:** Gere um arquivo `.json` com todas as tabelas para guardar em nuvem/WhatsApp ou restaure os dados em um novo aparelho.
+
+## 2. Manutenção e Build no GitHub Actions
+
+### 2.1. Configuração Automática Android (`scripts/config_android.py`)
+Sempre que uma nova permissão nativa, dependência Maven ou regra ProGuard for necessária:
+1. Edite `scripts/config_android.py` (nunca crie a pasta `android/` manualmente no repositório).
+2. Recursos configurados automaticamente pelo script:
+   - Permissões no `AndroidManifest.xml`: `CAMERA`, `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED` e `VIBRATE`.
+   - Dependência empacotada do leitor de código de barras (`com.google.mlkit:barcode-scanning:17.3.0`) para leitura 100% offline.
+   - Arquivo `android/app/proguard-rules.pro` para preservar classes do MLKit, CameraX e `mobile_scanner` na compilação `--release`.
 * Tela de detalhes do motorista (`_MotoristaDetalhePage`) em telas menores exibindo dados cadastrais, semáforo de validades, histórico de veículos, edição e alteração de status (`Ativo` / `Inativo`).
 * Atualização de status centralizada em `MotoristaRepository.atualizar` (atualizando `updated_at` e `sync_status`), com aviso prévio caso o motorista possua vínculo ativo em veículo.
