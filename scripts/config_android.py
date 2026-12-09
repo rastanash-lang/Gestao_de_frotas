@@ -105,7 +105,7 @@ def atualizar_app_gradle():
             else:
                 gc += f"\ndependencies {{\n{desug_dep}\n}}\n"
 
-        # Empacota o leitor de barcode do MLKit localmente no APK (evita falha offline/Play Services)
+        # Empacota o leitor de barcode do MLKit localmente no APK
         if "com.google.mlkit:barcode-scanning" not in gc:
             mlkit_dep = (
                 '    implementation("com.google.mlkit:barcode-scanning:17.3.0")'
@@ -130,6 +130,15 @@ def atualizar_app_gradle():
                 gc,
                 count=1,
             )
+
+        # Desabilita lintVitalAnalyzeRelease para evitar bug do Lint no JDK 17 (List.removeLast)
+        if "checkReleaseBuilds" not in gc:
+            lint_block = (
+                "\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"
+                if is_kts
+                else "\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n"
+            )
+            gc = re.sub(r"(android\s*\{)", f"\\1{lint_block}", gc, count=1)
 
         with open(grad, "w", encoding="utf-8") as f:
             f.write(gc)
@@ -158,6 +167,12 @@ fun applyCompileSdk36(p: Project) {{
                 setCompileSdkVersion.invoke(androidExt, 36)
             }} catch (_: Exception) {{}}
         }}
+        try {{
+            val getLint = androidExt.javaClass.getMethod("getLint")
+            val lintObj = getLint.invoke(androidExt)
+            lintObj.javaClass.getMethod("setCheckReleaseBuilds", Boolean::class.javaPrimitiveType).invoke(lintObj, false)
+            lintObj.javaClass.getMethod("setAbortOnError", Boolean::class.javaPrimitiveType).invoke(lintObj, false)
+        }} catch (_: Exception) {{}}
     }}
 }}
 
@@ -184,6 +199,10 @@ def applyCompileSdk36Groovy(p) {{
     if (p.hasProperty("android")) {{
         p.android {{
             compileSdk 36
+            lint {{
+                checkReleaseBuilds false
+                abortOnError false
+            }}
         }}
     }}
 }}
