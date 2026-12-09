@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../../core/services/cnh_qr_parser_service.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../core/utils/validators.dart';
 import '../../../data/models/motorista_model.dart';
+import '../../../data/repositories/configuracao_repository.dart';
 import '../../../data/repositories/motorista_repository.dart';
+import 'cnh_scanner_screen.dart';
 
 class _CpfInputFormatter extends TextInputFormatter {
   static const int _maxDigits = 11;
@@ -95,8 +98,9 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
   static const List<String> _categorias = ['A', 'B', 'AB', 'C', 'D', 'E'];
   static const List<String> _statusOpcoes = ['Ativo', 'Inativo'];
 
-  bool get _exigeToxicologico =>
-      _categoriaCnh == 'C' || _categoriaCnh == 'D' || _categoriaCnh == 'E';
+  bool get _exigeToxicologico => ConfiguracaoRepository
+      .atual.listaCategoriasToxicologico
+      .contains(_categoriaCnh.toUpperCase());
 
   @override
   void initState() {
@@ -128,6 +132,51 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
     _cpfController.dispose();
     _telefoneController.dispose();
     super.dispose();
+  }
+
+  Future<void> _escanearQrCodeCnh() async {
+    final dados = await Navigator.of(context).push<DadosCnhLida>(
+      MaterialPageRoute(builder: (_) => const CnhScannerScreen()),
+    );
+
+    if (dados == null || !mounted) return;
+
+    if (!dados.temAlgumDado) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'QR Code lido, mas não foi possível extrair os dados automaticamente.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      if (dados.cpf != null && dados.cpf!.length == 11) {
+        _cpfController.text = Validators.formatarCpf(dados.cpf!);
+      }
+      if (dados.nome != null && dados.nome!.isNotEmpty) {
+        _nomeController.text = dados.nome!;
+      }
+      if (dados.categoria != null && _categorias.contains(dados.categoria)) {
+        _categoriaCnh = dados.categoria!;
+        if (_exigeToxicologico && _validadeToxicologico == null) {
+          _validadeToxicologico = DateTime.now().add(const Duration(days: 180));
+        }
+      }
+      if (dados.validadeCnh != null) {
+        _validadeCnh = dados.validadeCnh!;
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Dados da CNH preenchidos pelo QR Code! Confira os campos antes de salvar.',
+        ),
+      ),
+    );
   }
 
   Future<void> _selecionarData({required bool isToxicologico}) async {
@@ -231,6 +280,12 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            OutlinedButton.icon(
+              onPressed: _salvando ? null : _escanearQrCodeCnh,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('Escanear QR Code da CNH'),
+            ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _nomeController,
               textCapitalization: TextCapitalization.words,
