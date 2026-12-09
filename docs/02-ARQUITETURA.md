@@ -192,3 +192,74 @@ gestao_de_frotas/
 * **`lib/presentation/screens/financeiro/financeiro_screen.dart` e `lib/core/services/relatorio_service.dart`:** Expõem o gatilho de relatórios na barra de filtros (ao lado de `Licenciamento`), consultam `tributos`, `tributo_parcelas`, `veiculos`, `vinculos` e `motoristas` via SQLite, consolidam IPVA por motorista e exportam em PDF/CSV com compartilhamento via `share_plus` (WhatsApp e E-mail).
 * **`lib/presentation/screens/dashboard/dashboard_screen.dart`:** Associa cada `AlertaItemModel` (`cnh`, `toxicologico`, `vistoria`, `tacografo`, `tributo`) a ações de atualização de status/validade, disparando recarregamento do resumo (`DashboardRepository.carregarResumo`) e callback `onAtualizarTudo`.
 * **`lib/presentation/screens/motoristas/motoristas_screen.dart` e `lib/data/repositories/motorista_repository.dart`:** Encapsulam a mudança de status de `MotoristaModel` em `MotoristaRepository.atualizar` (com atualização de `updated_at` e `sync_status`), verificam vínculos ativos ao inativar e integram visualização de detalhes e histórico de veículos.
+
+* # ARQUITETURA DO SISTEMA — GESTÃO DE FROTAS
+
+## 1. Estilo Arquitetural
+O aplicativo adota uma arquitetura em camadas inspirada em **Clean Architecture Pragmática** combinada com o padrão **Repository**, otimizada para execução 100% offline em dispositivos Android:
+
+```text
++-------------------------------------------------------------------+
+|                     PRESENTATION LAYER (UI)                       |
+|  Screens (Dashboard, Veículos, Motoristas, Financeiro, Config)    |
+|  Widgets (AdaptiveScaffold, ParametrosConformidadeCard)           |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|                    CORE / SERVICES & UTILS                        |
+|  CnhQrParserService | CsvBackupService | NotificationService      |
+|  DateHelper | Validators                                          |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|                         DATA LAYER                                |
+|  Repositories (Veiculo, Motorista, Vinculo, Tributo, Config)      |
+|  Models (VeiculoModel, MotoristaModel, ParametrosConformidade...) |
+|  DatabaseHelper (SQLite Singleton - gestao_frotas.db v2)          |
++-------------------------------------------------------------------+
+2. Modelo de Dados Relacional (SQLite v2 — 6 Tabelas)
+2.1. veiculos
+id (TEXT PK), placa (TEXT UNIQUE NOT NULL), modelo (TEXT NOT NULL), ano (INTEGER NOT NULL), tipo (TEXT NOT NULL), status (TEXT NOT NULL), validade_tacografo (TEXT NULL), data_vistoria (TEXT NOT NULL), created_at (TEXT), updated_at (TEXT), sync_status (INTEGER DEFAULT 0).
+
+2.2. motoristas
+id (TEXT PK), nome (TEXT NOT NULL), cpf (TEXT UNIQUE NOT NULL), telefone (TEXT NOT NULL), categoria_cnh (TEXT NOT NULL), validade_cnh (TEXT NOT NULL), validade_toxicologico (TEXT NULL), status (TEXT NOT NULL), perfil_acesso (TEXT DEFAULT 'motorista'), created_at (TEXT), updated_at (TEXT), sync_status (INTEGER DEFAULT 0).
+
+2.3. vinculos
+id (TEXT PK), veiculo_id (TEXT FK -> veiculos.id CASCADE), motorista_id (TEXT FK -> motoristas.id RESTRICT), data_inicio (TEXT NOT NULL), data_fim (TEXT NULL), ativo (INTEGER DEFAULT 1), created_at (TEXT), updated_at (TEXT), sync_status (INTEGER DEFAULT 0).
+
+2.4. tributos
+id (TEXT PK), veiculo_id (TEXT FK -> veiculos.id CASCADE), tipo_tributo (TEXT NOT NULL), ano_exercicio (INTEGER NOT NULL), total_parcelas (INTEGER NOT NULL), valor_total (REAL NOT NULL), status_geral (TEXT NOT NULL), created_at (TEXT), updated_at (TEXT), sync_status (INTEGER DEFAULT 0).
+
+2.5. tributo_parcelas
+id (TEXT PK), tributo_id (TEXT FK -> tributos.id CASCADE), numero_parcela (INTEGER NOT NULL), valor_parcela (REAL NOT NULL), data_vencimento (TEXT NOT NULL), data_pagamento (TEXT NULL), status (TEXT NOT NULL), created_at (TEXT), updated_at (TEXT), sync_status (INTEGER DEFAULT 0).
+
+2.6. configuracoes_conformidade (Singleton id = 1)
+id (INTEGER PRIMARY KEY CHECK id = 1)
+
+dias_alerta_amarelo (INTEGER NOT NULL DEFAULT 30)
+
+dias_alerta_vermelho (INTEGER NOT NULL DEFAULT 15)
+
+dias_tolerancia_cnh (INTEGER NOT NULL DEFAULT 0)
+
+categorias_toxicologico (TEXT NOT NULL DEFAULT 'C,D,E')
+
+bloquear_vinculo_vencido (INTEGER NOT NULL DEFAULT 1)
+
+updated_at (TEXT NOT NULL)
+
+3. Fluxo de Automação via QR Code da CNH
+Usuário aciona Escanear QR Code da CNH em MotoristaFormScreen.
+
+CnhScannerScreen inicializa MobileScannerController (pacote mobile_scanner) com suporte a lanterna e trava contra dupla leitura (_processado).
+
+Ao detectar código, CnhQrParserService.extrair(raw) processa o texto e retorna DadosCnhLida.
+
+MotoristaFormScreen aplica máscara (Validators.formatarCpf), preenche nome/categoria/validade e habilita dinamicamente o campo de Exame Toxicológico conforme ConfiguracaoRepository.atual.listaCategoriasToxicologico.
+
+4. Pipeline de Build Android (CI/CD)
+Trigger: Push/Dispatch no GitHub Actions.
+
+Etapas: flutter create . --platforms=android (quando ausente) -> execução de python3 scripts/config_android.py -> flutter pub get -> flutter analyze --no-fatal-infos -> flutter build apk --release.
