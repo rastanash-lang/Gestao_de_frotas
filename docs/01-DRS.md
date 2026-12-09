@@ -86,6 +86,53 @@ RF-UX-VINC-LAYOUT: A tela de detalhes do veículo mantém o título e o cabeçal
 
 RF-FIN-REL-ACESSO: O módulo financeiro disponibiliza Relatórios na barra de filtros (ao lado de Licenciamento), permitindo gerar relatórios financeiro e de IPVA (agrupado por motorista), exportar em PDF/CSV e compartilhar por WhatsApp ou E-mail, além de confirmar alterações de pagamento e atualizar a tela imediatamente.
 
+---
+
+### 3. `docs/DRS.md`
+
+```markdown
+# DOCUMENTO DE REQUISITOS DE SOFTWARE (DRS) — GESTÃO DE FROTAS
+
+## 1. Requisitos Funcionais (RF)
+
+### Módulo 1: Gestão de Veículos
+- **RF01:** Cadastrar, editar, listar e excluir veículos contendo placa (única), modelo, ano, tipo, status, data de vistoria e validade opcional de tacógrafo.
+- **RF02:** Exibir histórico e situação documental/tributária vinculada a cada veículo.
+
+### Módulo 2: Gestão de Motoristas e Automação CNH
+- **RF03:** Cadastrar, editar, listar e excluir motoristas com validação matemática de CPF único (11 dígitos) e formatação automática (`000.000.000-00`).
+- **RF04:** Exigir data de validade do Exame Toxicológico automaticamente quando a categoria da CNH do motorista estiver configurada nos parâmetros de conformidade (padrão: `C`, `D`, `E`).
+- **RF05:** Permitir o preenchimento automatizado do formulário de motorista por meio da leitura do **QR Code da CNH** (física ou CNH Digital - CDT) utilizando a câmera do dispositivo.
+
+### Módulo 3: Vínculos Operacionais
+- **RF06:** Vincular motoristas ativos a veículos operacionais com registro de data de início e encerramento (`ativo = 1` ou `0`).
+- **RF07:** Validar a conformidade documental (CNH dentro da validade + tolerância configurada e Exame Toxicológico válido) antes de efetivar o vínculo.
+
+### Módulo 4: Controle Financeiro e Tributário
+- **RF08:** Registrar tributos por veículo e ano de exercício (IPVA, Licenciamento, DPVAT/Seguro, etc.) com desmembramento automático em parcelas.
+- **RF09:** Permitir baixa (pagamento) individual de parcelas com registro de data de pagamento e atualização do status geral do tributo.
+
+### Módulo 5: Parâmetros de Conformidade e Portabilidade de Dados
+- **RF10:** Permitir ao gestor configurar dinamicamente sem recompilação:
+  - Prazo de **Alerta Amarelo** (antecedência em dias);
+  - Prazo de **Alerta Crítico/Vermelho** (antecedência em dias);
+  - **Dias de Tolerância** após o vencimento da CNH (ex.: `0` para bloqueio imediato ou `30` dias conforme CTB);
+  - **Categorias de CNH** que exigem exame toxicológico (`A`, `B`, `C`, `D`, `E`);
+  - Regra de **Bloqueio de Vínculo** quando houver documento vencido.
+- **RF11:** Importar planilhas `.csv` com detecção automática de entidade e política configurável de duplicidade (`Ignorar duplicados` ou `Atualizar existentes`).
+- **RF12:** Exportar e restaurar backup completo do banco de dados local em formato `.json`.
+
+## 2. Regras de Negócio (RN)
+- **RN01 (Unicidade):** Não é permitido cadastrar dois veículos com a mesma placa nem dois motoristas com o mesmo CPF.
+- **RN02 (Conformidade Dinâmica):** As regras de exigência de exame toxicológico e prazos de alerta obedecem exclusivamente ao registro único (`id = 1`) da tabela `configuracoes_conformidade`.
+- **RN03 (Integridade de Vínculo):** Motoristas com vínculos registrados não podem ser excluídos diretamente (`ON DELETE RESTRICT`), devendo ser inativados para preservação de histórico.
+- **RN04 (Política de Duplicados na Importação):** Durante importações CSV/JSON, registros já existentes pela chave natural (Placa ou CPF) são ignorados ou sobrescritos conforme escolha explícita do operador na tela de Configurações.
+
+## 3. Requisitos Não Funcionais (RNF)
+- **RNF01 (Operação Offline):** Todas as funcionalidades de consulta, cadastro, leitura de QR Code e validação devem operar 100% sem conexão com a internet.
+- **RNF02 (Qualidade de Código):** O código deve passar sem erros bloqueantes no comando `flutter analyze --no-fatal-infos`.
+- **RNF03 (Compatibilidade Android):** Compatível com Android SDK 36 (`compileSdk 36` / `targetSdk 36`) com desugaring habilitado para notificações agendadas.
+
 RF-DASH-ALERTA-ACAO: Os itens de Próximos Vencimentos no Dashboard são clicáveis, exibindo detalhes e permitindo atualizar status/validade com recarga imediata do resumo.
 
 RF-MOT-DETALHE-STATUS: A tela de motoristas permite acessar os detalhes do motorista e alterar seu status (Ativo / Inativo) por meio de MotoristaRepository, exibindo aviso quando houver vínculo ativo.
