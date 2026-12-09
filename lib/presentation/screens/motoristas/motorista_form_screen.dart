@@ -142,38 +142,53 @@ class _MotoristaFormScreenState extends State<MotoristaFormScreen> {
     if (dados == null || !mounted) return;
 
     if (!dados.temAlgumDado) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('QR Code Criptografado / Padrão VIO'),
           content: Text(
-            'QR Code lido, mas não foi possível extrair os dados automaticamente.',
+            'O QR Code foi lido pela câmera, mas este modelo de CNH possui assinatura digital criptografada pelo SERPRO (padrão VIO) que exige validação na chave pública do DENATRAN.\n\n'
+            'Preencha os dados manualmente ou importe via CSV.\n\n'
+            'Diagnóstico técnico:\n${dados.diagnostico}',
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Entendi'),
+            ),
+          ],
         ),
       );
       return;
     }
 
+    final preenchidos = <String>[];
     setState(() {
       if (dados.cpf != null && dados.cpf!.length == 11) {
         _cpfController.text = Validators.formatarCpf(dados.cpf!);
+        preenchidos.add('CPF');
       }
       if (dados.nome != null && dados.nome!.isNotEmpty) {
         _nomeController.text = dados.nome!;
+        preenchidos.add('Nome');
       }
       if (dados.categoria != null && _categorias.contains(dados.categoria)) {
         _categoriaCnh = dados.categoria!;
+        preenchidos.add('Categoria');
         if (_exigeToxicologico && _validadeToxicologico == null) {
           _validadeToxicologico = DateTime.now().add(const Duration(days: 180));
         }
       }
       if (dados.validadeCnh != null) {
         _validadeCnh = dados.validadeCnh!;
+        preenchidos.add('Validade');
       }
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Dados da CNH preenchidos pelo QR Code! Confira os campos antes de salvar.',
+          'Campos preenchidos (${preenchidos.join(', ')})! Confira antes de salvar.',
         ),
       ),
     );
