@@ -15,7 +15,6 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
     formats: const [BarcodeFormat.qrCode],
-    autoZoom: false,
   );
 
   bool _processado = false;
@@ -79,7 +78,7 @@ class _CnhScannerScreenState extends State<CnhScannerScreen> {
             flipY: _inverterVertical,
             child: MobileScanner(
               controller: _controller,
-              errorBuilder: (context, error) {
+              errorBuilder: (context, error, child) {
                 final detalhe =
                     error.errorDetails?.message ?? error.errorCode.name;
                 return Center(
