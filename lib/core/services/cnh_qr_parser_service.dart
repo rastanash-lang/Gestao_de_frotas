@@ -31,23 +31,23 @@ class CnhQrParserService {
   static DadosCnhLida extrair(String rawPayload, {Uint8List? rawBytes}) {
     final textoCombinado = _montarTextoDecodificado(rawPayload, rawBytes);
 
-    // 1. Extração de CPF (prioriza 11 dígitos que passem na validação matemática)
-    String? cpf = _extrairCpfValido(textoCombinado);
+    final String? cpf = _extrairCpfValido(textoCombinado);
+    final String? categoria = _extrairCategoria(textoCombinado);
+    final DateTime? validade = _extrairDataValidade(textoCombinado);
+    final String? nome = _extrairNome(textoCombinado);
 
-    // 2. Extração de Categoria (A, B, AB, C, D, E)
-    String? categoria = _extrairCategoria(textoCombinado);
+    final hexInicio = (rawBytes != null && rawBytes.isNotEmpty)
+        ? rawBytes
+            .take(24)
+            .map((b) => b.toRadixString(16).padLeft(2, '0').toUpperCase())
+            .join(' ')
+        : 'sem bytes';
 
-    // 3. Extração de Data de Validade
-    DateTime? validade = _extrairDataValidade(textoCombinado);
-
-    // 4. Extração de Nome
-    String? nome = _extrairNome(textoCombinado);
-
-    final preview = textoCombinado
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    final preview = textoCombinado.replaceAll(RegExp(r'\s+'), ' ').trim();
     final resumoDiag =
-        'Bytes: ${rawBytes?.length ?? 0} | Texto: ${preview.length > 140 ? '${preview.substring(0, 140)}...' : preview}';
+        'Tamanho: ${rawBytes?.length ?? rawPayload.length} bytes\n'
+        'HEX inicial: $hexInicio\n'
+        'Conteúdo legível: ${preview.isEmpty ? "(vazio/binário)" : (preview.length > 160 ? "${preview.substring(0, 160)}..." : preview)}';
 
     return DadosCnhLida(
       nome: nome,
@@ -60,59 +60,93 @@ class CnhQrParserService {
   }
 
   static String _montarTextoDecodificado(String rawPayload, Uint8List? bytes) {
-    final buffer = StringBuffer(rawPayload.trim());
+    final buffer = StringBuffer();
+    final limpoRaw = rawPayload.trim();
+    if (limpoRaw.isNotEmpty) {
+      buffer.writeln(limpoRaw);
+      _tentarDecodificarBase64(limpoRaw, buffer);
+    }
 
     if (bytes != null && bytes.isNotEmpty) {
-      // Tenta descompactar Zlib padrão (cabeçalho 0x78) em qualquer deslocamento do cabeçalho VIO
-      for (int i = 0; i < bytes.length - 2; i++) {
-        if (bytes[i] == 0x78 &&
-            (bytes[i + 1] == 0x9C ||
-                bytes[i + 1] == 0xDA ||
-                bytes[i + 1] == 0x01 ||
-                bytes[i + 1] == 0x5E)) {
-          try {
-            final decompressed = zlib.decode(bytes.sublist(i));
-            final decodedText = utf8.decode(decompressed, allowMalformed: true);
-            final limpo = decodedText.replaceAll(
-              RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
-              ' ',
-            );
-            buffer.write('\n$limpo');
-            break;
-          } catch (_) {}
-        }
+      // 1. Tenta Base64 sobre os bytes brutos (alguns leitores entregam ASCII Base64 em rawBytes)
+      final asAscii = ascii.decode(bytes, allowInvalid: true).trim();
+      if (asAscii.isNotEmpty) {
+        buffer.writeln(asAscii);
+        _tentarDecodificarBase64(asAscii, buffer);
       }
 
-      // Tenta também Deflate bruto (sem cabeçalho Zlib) após cabeçalhos VIO comuns (4 a 32 bytes)
-      for (final offset in const [0, 4, 8, 12, 16, 20, 24, 32]) {
-        if (offset >= bytes.length - 4) continue;
-        try {
-          final rawCodec = ZLibCodec(raw: true);
-          final decompressed = rawCodec.decode(bytes.sublist(offset));
-          final decodedText = utf8.decode(decompressed, allowMalformed: true);
-          if (decodedText.length > 10) {
-            final limpo = decodedText.replaceAll(
-              RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
-              ' ',
-            );
-            buffer.write('\n$limpo');
-            break;
-          }
-        } catch (_) {}
-      }
+      // 2. Tenta Zlib em qualquer offset (padrão VIO comprimido)
+      _tentarDescomprimirBytes(bytes, buffer);
 
-      // Extrai strings ASCII/Latin1 legíveis dos bytes brutos
-      final asciiBruto = latin1
+      // 3. Extrai texto legível direto dos bytes brutos
+      final latinLimpo = latin1
           .decode(bytes, allowInvalid: true)
           .replaceAll(RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'), ' ');
-      buffer.write('\n$asciiBruto');
+      buffer.writeln(latinLimpo);
     }
 
     return buffer.toString();
   }
 
+  static void _tentarDecodificarBase64(String texto, StringBuffer buffer) {
+    final candidatos = RegExp(r'[A-Za-z0-9+/=_-]{24,}').allMatches(texto);
+    for (final m in candidatos) {
+      try {
+        var b64 = m.group(0)!.replaceAll('-', '+').replaceAll('_', '/');
+        while (b64.length % 4 != 0) {
+          b64 += '=';
+        }
+        final decodedBytes = Uint8List.fromList(base64.decode(b64));
+        _tentarDescomprimirBytes(decodedBytes, buffer);
+        final legivel = latin1
+            .decode(decodedBytes, allowInvalid: true)
+            .replaceAll(RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'), ' ');
+        if (legivel.trim().length > 6) {
+          buffer.writeln(legivel);
+        }
+      } catch (_) {}
+    }
+  }
+
+  static void _tentarDescomprimirBytes(Uint8List bytes, StringBuffer buffer) {
+    for (int i = 0; i < bytes.length - 2; i++) {
+      if (bytes[i] == 0x78 &&
+          (bytes[i + 1] == 0x9C ||
+              bytes[i + 1] == 0xDA ||
+              bytes[i + 1] == 0x01 ||
+              bytes[i + 1] == 0x5E)) {
+        try {
+          final decompressed = zlib.decode(bytes.sublist(i));
+          final decodedText = utf8.decode(decompressed, allowMalformed: true);
+          final limpo = decodedText.replaceAll(
+            RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
+            ' ',
+          );
+          buffer.writeln(limpo);
+          return;
+        } catch (_) {}
+      }
+    }
+
+    for (final offset in const [0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32]) {
+      if (offset >= bytes.length - 4) continue;
+      try {
+        final rawCodec = ZLibCodec(raw: true);
+        final decompressed = rawCodec.decode(bytes.sublist(offset));
+        final decodedText = utf8.decode(decompressed, allowMalformed: true);
+        if (decodedText.length > 8) {
+          final limpo = decodedText.replaceAll(
+            RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
+            ' ',
+          );
+          buffer.writeln(limpo);
+          return;
+        }
+      } catch (_) {}
+    }
+  }
+
   static String? _extrairCpfValido(String texto) {
-    // Primeiro tenta com rótulo explícito ou pontuação
     final comMascara = RegExp(
       r'(?:CPF[:=\s]*)?(\d{3}\.\d{3}\.\d{3}-\d{2})',
       caseSensitive: false,
@@ -124,7 +158,6 @@ class CnhQrParserService {
       }
     }
 
-    // Depois varre qualquer sequência de 11 dígitos isolados e valida matematicamente
     final semMascara = RegExp(r'(?<!\d)(\d{11})(?!\d)').allMatches(texto);
     for (final m in semMascara) {
       final digits = m.group(1)!;
@@ -177,7 +210,6 @@ class CnhQrParserService {
       'INFRAESTRUTURA',
       'VALIDA',
       'TERRITORIO',
-      'NACIONAL',
       'ASSINATURA',
       'PORTADOR',
     ];
@@ -199,7 +231,6 @@ class CnhQrParserService {
   static DateTime? _extrairDataValidade(String texto) {
     final candidatos = <DateTime>[];
 
-    // DD/MM/AAAA
     for (final m in RegExp(r'\b(\d{2})/(\d{2})/(\d{4})\b').allMatches(texto)) {
       final dt = _validarData(
         int.tryParse(m.group(3)!),
@@ -209,7 +240,6 @@ class CnhQrParserService {
       if (dt != null) candidatos.add(dt);
     }
 
-    // AAAA-MM-DD
     for (final m in RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b').allMatches(texto)) {
       final dt = _validarData(
         int.tryParse(m.group(1)!),
@@ -219,7 +249,6 @@ class CnhQrParserService {
       if (dt != null) candidatos.add(dt);
     }
 
-    // AAAAMMDD
     for (final m
         in RegExp(r'(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)').allMatches(texto)) {
       final dt = _validarData(
@@ -230,7 +259,6 @@ class CnhQrParserService {
       if (dt != null) candidatos.add(dt);
     }
 
-    // DDMMAAAA
     for (final m
         in RegExp(r'(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)').allMatches(texto)) {
       final dt = _validarData(
