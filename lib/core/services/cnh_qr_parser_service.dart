@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import '../utils/validators.dart';
 
 class DadosCnhLida {
   final String? nome;
@@ -8,6 +9,7 @@ class DadosCnhLida {
   final String? categoria;
   final DateTime? validadeCnh;
   final String rawPayload;
+  final String diagnostico;
 
   const DadosCnhLida({
     this.nome,
@@ -15,6 +17,7 @@ class DadosCnhLida {
     this.categoria,
     this.validadeCnh,
     required this.rawPayload,
+    this.diagnostico = '',
   });
 
   bool get temAlgumDado =>
@@ -28,61 +31,23 @@ class CnhQrParserService {
   static DadosCnhLida extrair(String rawPayload, {Uint8List? rawBytes}) {
     final textoCombinado = _montarTextoDecodificado(rawPayload, rawBytes);
 
-    // 1. Extração de CPF (11 dígitos com ou sem máscara)
-    String? cpf;
-    final cpfMatch = RegExp(
-      r'(?:CPF[:=\s]*)?(\d{3}\.?\d{3}\.?\d{3}-?\d{2})',
-      caseSensitive: false,
-    ).firstMatch(textoCombinado);
-    if (cpfMatch != null) {
-      final digits = cpfMatch.group(1)!.replaceAll(RegExp(r'\D'), '');
-      if (digits.length == 11) {
-        cpf = digits;
-      }
-    }
+    // 1. Extração de CPF (prioriza 11 dígitos que passem na validação matemática)
+    String? cpf = _extrairCpfValido(textoCombinado);
 
-    // 2. Extração de Categoria (A, B, AB, C, D, E, AD, AE)
-    String? categoria;
-    final catMatch = RegExp(
-      r'(?:CAT(?:EGORIA)?[:=\s]+|\b)([A-E]{1,2})\b',
-      caseSensitive: false,
-    ).firstMatch(textoCombinado);
-    if (catMatch != null) {
-      final cand = catMatch.group(1)!.toUpperCase();
-      if (const ['A', 'B', 'AB', 'C', 'D', 'E'].contains(cand)) {
-        categoria = cand;
-      }
-    }
+    // 2. Extração de Categoria (A, B, AB, C, D, E)
+    String? categoria = _extrairCategoria(textoCombinado);
 
-    // 3. Extração de Data de Validade (DD/MM/AAAA, AAAA-MM-DD ou AAAAMMDD)
+    // 3. Extração de Data de Validade
     DateTime? validade = _extrairDataValidade(textoCombinado);
 
-    // 4. Extração de Nome (texto estruturado ou maior sequência de letras maiúsculas)
-    String? nome;
-    final nomeMatch = RegExp(
-      r'(?:NOME[:=\s]+)([A-ZÀ-Ú\s]{5,80})',
-      caseSensitive: false,
-    ).firstMatch(textoCombinado);
-    if (nomeMatch != null) {
-      nome = nomeMatch.group(1)!.trim().toUpperCase();
-    } else {
-      final blocosNome = RegExp(r'\b[A-ZÀ-Ú]{2,}(?:\s+[A-ZÀ-Ú]{2,}){1,6}\b')
-          .allMatches(textoCombinado)
-          .map((m) => m.group(0)!.trim())
-          .where((s) =>
-              !s.contains('REPUBLICA') &&
-              !s.contains('FEDERATIVA') &&
-              !s.contains('BRASIL') &&
-              !s.contains('CARTEIRA') &&
-              !s.contains('NACIONAL') &&
-              !s.contains('HABILITACAO') &&
-              !s.contains('DETRAN'))
-          .toList();
-      if (blocosNome.isNotEmpty) {
-        blocosNome.sort((a, b) => b.length.compareTo(a.length));
-        nome = blocosNome.first;
-      }
-    }
+    // 4. Extração de Nome
+    String? nome = _extrairNome(textoCombinado);
+
+    final preview = textoCombinado
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final resumoDiag =
+        'Bytes: ${rawBytes?.length ?? 0} | Texto: ${preview.length > 140 ? '${preview.substring(0, 140)}...' : preview}';
 
     return DadosCnhLida(
       nome: nome,
@@ -90,6 +55,7 @@ class CnhQrParserService {
       categoria: categoria,
       validadeCnh: validade,
       rawPayload: textoCombinado,
+      diagnostico: resumoDiag,
     );
   }
 
@@ -97,8 +63,8 @@ class CnhQrParserService {
     final buffer = StringBuffer(rawPayload.trim());
 
     if (bytes != null && bytes.isNotEmpty) {
-      // Procura assinatura Zlib (0x78 0x9C, 0x78 0xDA, 0x78 0x01, 0x78 0x5E) usada no padrão VIO da CNH
-      for (int i = 0; i < bytes.length - 1; i++) {
+      // Tenta descompactar Zlib padrão (cabeçalho 0x78) em qualquer deslocamento do cabeçalho VIO
+      for (int i = 0; i < bytes.length - 2; i++) {
         if (bytes[i] == 0x78 &&
             (bytes[i + 1] == 0x9C ||
                 bytes[i + 1] == 0xDA ||
@@ -107,54 +73,175 @@ class CnhQrParserService {
           try {
             final decompressed = zlib.decode(bytes.sublist(i));
             final decodedText = utf8.decode(decompressed, allowMalformed: true);
-            final limpo = decodedText.replaceAll(RegExp(r'[^\x20-\x7EÀ-Úà-ú\n]'), ' ');
+            final limpo = decodedText.replaceAll(
+              RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
+              ' ',
+            );
             buffer.write('\n$limpo');
             break;
-          } catch (_) {
-            // Continua tentando caso haja falso positivo de byte 0x78
-          }
+          } catch (_) {}
         }
       }
 
-      // Fallback: extrai strings legíveis diretamente dos bytes brutos
+      // Tenta também Deflate bruto (sem cabeçalho Zlib) após cabeçalhos VIO comuns (4 a 32 bytes)
+      for (final offset in const [0, 4, 8, 12, 16, 20, 24, 32]) {
+        if (offset >= bytes.length - 4) continue;
+        try {
+          final rawCodec = ZLibCodec(raw: true);
+          final decompressed = rawCodec.decode(bytes.sublist(offset));
+          final decodedText = utf8.decode(decompressed, allowMalformed: true);
+          if (decodedText.length > 10) {
+            final limpo = decodedText.replaceAll(
+              RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'),
+              ' ',
+            );
+            buffer.write('\n$limpo');
+            break;
+          }
+        } catch (_) {}
+      }
+
+      // Extrai strings ASCII/Latin1 legíveis dos bytes brutos
       final asciiBruto = latin1
           .decode(bytes, allowInvalid: true)
-          .replaceAll(RegExp(r'[^\x20-\x7EÀ-Úà-ú\n]'), ' ');
+          .replaceAll(RegExp(r'[^\x20-\x7EÀ-Úà-ú\n\r\t]'), ' ');
       buffer.write('\n$asciiBruto');
     }
 
     return buffer.toString();
   }
 
+  static String? _extrairCpfValido(String texto) {
+    // Primeiro tenta com rótulo explícito ou pontuação
+    final comMascara = RegExp(
+      r'(?:CPF[:=\s]*)?(\d{3}\.\d{3}\.\d{3}-\d{2})',
+      caseSensitive: false,
+    ).allMatches(texto);
+    for (final m in comMascara) {
+      final digits = m.group(1)!.replaceAll(RegExp(r'\D'), '');
+      if (digits.length == 11 && Validators.validarCpf(digits)) {
+        return digits;
+      }
+    }
+
+    // Depois varre qualquer sequência de 11 dígitos isolados e valida matematicamente
+    final semMascara = RegExp(r'(?<!\d)(\d{11})(?!\d)').allMatches(texto);
+    for (final m in semMascara) {
+      final digits = m.group(1)!;
+      if (Validators.validarCpf(digits)) {
+        return digits;
+      }
+    }
+
+    return null;
+  }
+
+  static String? _extrairCategoria(String texto) {
+    final rotulado = RegExp(
+      r'(?:CAT(?:EGORIA)?[:=\s]+)([A-E]{1,2})\b',
+      caseSensitive: false,
+    ).firstMatch(texto);
+    if (rotulado != null) {
+      final cand = rotulado.group(1)!.toUpperCase();
+      if (const ['A', 'B', 'AB', 'C', 'D', 'E'].contains(cand)) return cand;
+    }
+
+    final isolado = RegExp(r'\b(AB|C|D|E|A|B)\b').allMatches(texto);
+    for (final m in isolado) {
+      final cand = m.group(1)!.toUpperCase();
+      if (const ['AB', 'C', 'D', 'E'].contains(cand)) return cand;
+    }
+    return null;
+  }
+
+  static String? _extrairNome(String texto) {
+    final rotulado = RegExp(
+      r'(?:NOME[:=\s]+)([A-ZÀ-Ú][A-ZÀ-Ú\s]{4,80})',
+      caseSensitive: false,
+    ).firstMatch(texto);
+    if (rotulado != null) {
+      return rotulado.group(1)!.trim().toUpperCase();
+    }
+
+    const ignorar = [
+      'REPUBLICA',
+      'FEDERATIVA',
+      'BRASIL',
+      'CARTEIRA',
+      'NACIONAL',
+      'HABILITACAO',
+      'DETRAN',
+      'SENATRAN',
+      'DENATRAN',
+      'MINISTERIO',
+      'INFRAESTRUTURA',
+      'VALIDA',
+      'TERRITORIO',
+      'NACIONAL',
+      'ASSINATURA',
+      'PORTADOR',
+    ];
+
+    final blocosNome = RegExp(r'\b[A-ZÀ-Ú]{2,}(?:\s+[A-ZÀ-Ú]{2,}){1,6}\b')
+        .allMatches(texto)
+        .map((m) => m.group(0)!.trim())
+        .where((s) => !ignorar.any((palavra) => s.contains(palavra)))
+        .toList();
+
+    if (blocosNome.isNotEmpty) {
+      blocosNome.sort((a, b) => b.length.compareTo(a.length));
+      return blocosNome.first;
+    }
+
+    return null;
+  }
+
   static DateTime? _extrairDataValidade(String texto) {
     final candidatos = <DateTime>[];
 
+    // DD/MM/AAAA
     for (final m in RegExp(r'\b(\d{2})/(\d{2})/(\d{4})\b').allMatches(texto)) {
-      final d = int.tryParse(m.group(1)!);
-      final mo = int.tryParse(m.group(2)!);
-      final y = int.tryParse(m.group(3)!);
-      final dt = _validarData(y, mo, d);
+      final dt = _validarData(
+        int.tryParse(m.group(3)!),
+        int.tryParse(m.group(2)!),
+        int.tryParse(m.group(1)!),
+      );
       if (dt != null) candidatos.add(dt);
     }
 
+    // AAAA-MM-DD
     for (final m in RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b').allMatches(texto)) {
-      final y = int.tryParse(m.group(1)!);
-      final mo = int.tryParse(m.group(2)!);
-      final d = int.tryParse(m.group(3)!);
-      final dt = _validarData(y, mo, d);
+      final dt = _validarData(
+        int.tryParse(m.group(1)!),
+        int.tryParse(m.group(2)!),
+        int.tryParse(m.group(3)!),
+      );
       if (dt != null) candidatos.add(dt);
     }
 
-    for (final m in RegExp(r'\b(20\d{2})(\d{2})(\d{2})\b').allMatches(texto)) {
-      final y = int.tryParse(m.group(1)!);
-      final mo = int.tryParse(m.group(2)!);
-      final d = int.tryParse(m.group(3)!);
-      final dt = _validarData(y, mo, d);
+    // AAAAMMDD
+    for (final m
+        in RegExp(r'(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)').allMatches(texto)) {
+      final dt = _validarData(
+        int.tryParse(m.group(1)!),
+        int.tryParse(m.group(2)!),
+        int.tryParse(m.group(3)!),
+      );
+      if (dt != null) candidatos.add(dt);
+    }
+
+    // DDMMAAAA
+    for (final m
+        in RegExp(r'(?<!\d)(\d{2})(\d{2})(20\d{2})(?!\d)').allMatches(texto)) {
+      final dt = _validarData(
+        int.tryParse(m.group(3)!),
+        int.tryParse(m.group(2)!),
+        int.tryParse(m.group(1)!),
+      );
       if (dt != null) candidatos.add(dt);
     }
 
     if (candidatos.isEmpty) return null;
-    // A validade da CNH é sempre a data mais futura encontrada no documento
     candidatos.sort((a, b) => b.compareTo(a));
     return candidatos.first;
   }
