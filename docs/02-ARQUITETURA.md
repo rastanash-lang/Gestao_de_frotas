@@ -260,6 +260,33 @@ Ao detectar código, CnhQrParserService.extrair(raw) processa o texto e retorna 
 MotoristaFormScreen aplica máscara (Validators.formatarCpf), preenche nome/categoria/validade e habilita dinamicamente o campo de Exame Toxicológico conforme ConfiguracaoRepository.atual.listaCategoriasToxicologico.
 
 4. Pipeline de Build Android (CI/CD)
+
+# ARQUITETURA DO SISTEMA — GESTÃO DE FROTAS
+
+## 1. Estilo Arquitetural
+O aplicativo adota uma arquitetura em camadas inspirada em **Clean Architecture Pragmática** combinada com o padrão **Repository**, otimizada para execução 100% offline em dispositivos Android:
+
+```text
++-------------------------------------------------------------------+
+|                     PRESENTATION LAYER (UI)                       |
+|  Screens (Dashboard, Veículos, Motoristas, Financeiro, Config)    |
+|  Widgets (AdaptiveScaffold, ParametrosConformidadeCard)           |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|                    CORE / SERVICES & UTILS                        |
+|  CnhQrParserService (Zlib/VIO) | CsvBackupService                 |
+|  NotificationService | DateHelper | Validators                    |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|                         DATA LAYER                                |
+|  Repositories (Veiculo, Motorista, Vinculo, Tributo, Config)      |
+|  Models (VeiculoModel, MotoristaModel, ParametrosConformidade...) |
+|  DatabaseHelper (SQLite Singleton - gestao_frotas.db v2)          |
++-------------------------------------------------------------------+
 Trigger: Push/Dispatch no GitHub Actions.
 
 Etapas: flutter create . --platforms=android (quando ausente) -> execução de python3 scripts/config_android.py -> flutter pub get -> flutter analyze --no-fatal-infos -> flutter build apk --release.
