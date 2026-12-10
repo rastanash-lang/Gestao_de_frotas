@@ -157,5 +157,48 @@ Sempre que uma nova permissão nativa, dependência Maven ou regra ProGuard for 
    - Permissões no `AndroidManifest.xml`: `CAMERA`, `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED` e `VIBRATE`.
    - Dependência empacotada do leitor de código de barras (`com.google.mlkit:barcode-scanning:17.3.0`) para leitura 100% offline.
    - Arquivo `android/app/proguard-rules.pro` para preservar classes do MLKit, CameraX e `mobile_scanner` na compilação `--release`.
+   - # MANUAL TÉCNICO E DE OPERAÇÃO — GESTÃO DE FROTAS
+
+## 1. Guia Rápido de Uso
+
+### 1.1. Dashboard (Tela Inicial)
+- Apresenta os cartões de urgência (**Crítico**, **Atenção**, **Em Dia**), o **Resumo Financeiro e Frota** e a lista de **Próximos Vencimentos**.
+- **Filtro rápido por categoria:** Utilize os botões horizontais logo acima da lista (**Todos**, **Tacógrafo**, **Vistoria**, **Toxicológico**, **CNH**, **Tributos**) para isolar apenas o tipo de vencimento desejado (ex.: selecionar *Vistoria* exibe somente os veículos com vistoria pendente).
+- Ao tocar em qualquer item da lista, abre-se o painel de ação rápida para atualizar a data de validade ou dar baixa na parcela.
+
+### 1.2. Cadastro de Motorista com Leitura da CNH (OCR)
+1. Acesse a aba **Motoristas** e toque em **Novo Motorista** (ou edite um motorista existente).
+2. No cartão superior **Preenchimento Rápido pela Frente da CNH (OCR)**:
+   - Toque em **Fotografar CNH** para abrir a câmera do tablet/celular e tirar uma foto nítida da frente da CNH aberta (evitando reflexo direto no plástico); ou
+   - Toque em **Galeria / Print CDT** para importar uma foto já salva ou um print da Carteira Digital de Trânsito (CDT).
+3. O sistema extrai automaticamente **Nome**, **CPF**, **Categoria** e **Validade da CNH** sem precisar de internet.
+4. Confira os campos preenchidos, informe o telefone/WhatsApp e a validade do Exame Toxicológico (quando exigido pela categoria) e toque em **Salvar Motorista**.
+
+### 1.3. Financeiro e Relatórios
+- Filtre parcelas por status (*Todos*, *Pendente*, *Atrasado*, *Pago*), por tipo (*IPVA*, *Licenciamento*) ou pela placa/modelo do veículo.
+- Toque no botão **Relatórios** para gerar consolidados financeiros ou de IPVA por motorista (com filtro opcional de ano de exercício) e exportar em **PDF**, **WhatsApp** ou **E-mail**.
+
+### 1.4. Parâmetros de Conformidade (Menu Configurações -> Ícone Engrenagem)
+Na parte superior da tela **Configurações e Backup**, o cartão **Parâmetros de Conformidade** permite ajustar as regras operacionais da empresa:
+- **Alerta Amarelo (dias):** Define com quantos dias de antecedência um documento entra em estado de atenção.
+- **Alerta Crítico (dias):** Define a janela de urgência máxima antes do vencimento.
+- **Tolerância após vencimento CNH (dias):** Define quantos dias após o vencimento da CNH o motorista ainda pode operar (`0` = vence no dia; `30` = prazo legal de renovação).
+- **Categorias que exigem Exame Toxicológico:** Selecione os chips (`A`, `B`, `C`, `D`, `E`) para determinar quais categorias tornam o exame obrigatório no cadastro e na auditoria.
+- **Bloquear vínculo com documento vencido:** Quando ativado, impede vincular motoristas irregulares a veículos.
+- Toque em **Salvar Parâmetros** para gravar no SQLite e atualizar a memória do aplicativo.
+
+### 1.5. Importação CSV e Backup JSON
+- **Importação Inteligente:** Selecione qualquer arquivo `.csv` estruturado (Veículos, Motoristas, Vínculos, Tributos ou Parcelas). Escolha entre *Ignorar duplicados* ou *Atualizar existentes* antes de importar.
+- **Backup e Restauração:** Gere um arquivo `.json` com todas as tabelas para guardar em nuvem ou restaure os dados em um novo aparelho.
+
+## 2. Manutenção e Build no GitHub Actions
+
+### 2.1. Configuração Automática Android (`scripts/config_android.py`)
+Sempre que uma nova permissão nativa, dependência Maven ou regra ProGuard for necessária:
+1. Edite `scripts/config_android.py` (nunca crie a pasta `android/` manualmente no repositório).
+2. Recursos configurados automaticamente pelo script:
+   - Permissões no `AndroidManifest.xml`: `CAMERA`, `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED` e `VIBRATE`.
+   - Dependência empacotada do OCR latino do MLKit (`com.google.mlkit:text-recognition:16.0.1`) para leitura 100% offline.
+   - Arquivo `android/app/proguard-rules.pro` e desabilitação de `checkReleaseBuilds` no Lint para garantir estabilidade do build `--release` no GitHub Actions.
 * Tela de detalhes do motorista (`_MotoristaDetalhePage`) em telas menores exibindo dados cadastrais, semáforo de validades, histórico de veículos, edição e alteração de status (`Ativo` / `Inativo`).
 * Atualização de status centralizada em `MotoristaRepository.atualizar` (atualizando `updated_at` e `sync_status`), com aviso prévio caso o motorista possua vínculo ativo em veículo.
