@@ -49,13 +49,10 @@ class CnhOcrService {
   }
 
   static String _normalizarTexto(String texto) {
-    return texto
-        .replaceAll('\r\n', '\n')
-        .replaceAll('\r', '\n');
+    return texto.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   }
 
   static String? _extrairCpf(String texto) {
-    // 1. Formato padrão com pontos/traço (aceita pequenos ruídos de OCR entre grupos)
     final comMascara = RegExp(
       r'(\d{3})[.\s-]?(\d{3})[.\s-]?(\d{3})[-.\s]?(\d{2})',
     ).allMatches(texto);
@@ -67,7 +64,6 @@ class CnhOcrService {
       }
     }
 
-    // 2. Sequência contínua de 11 dígitos válidos
     final continuo = RegExp(r'(?<!\d)(\d{11})(?!\d)').allMatches(texto);
     for (final m in continuo) {
       final digits = m.group(1)!;
@@ -80,36 +76,86 @@ class CnhOcrService {
   }
 
   static String? _extrairCategoria(String texto) {
-    final linhas = texto.split('\n');
+    final linhas = texto
+        .split('\n')
+        .map((l) => l.trim().toUpperCase())
+        .where((l) => l.isNotEmpty)
+        .toList();
 
-    // Procura logo após rótulos comuns da CNH ("CAT", "CATEGORIA", "HAB")
+    // 1. Campo explícito "CAT. HAB." / "CATEGORIA" / "9 CAT" (frente da CNH antiga e nova)
     for (int i = 0; i < linhas.length; i++) {
-      final l = linhas[i].toUpperCase();
-      if (l.contains('CAT') || l.contains('HAB')) {
-        final naMesmaLinha =
-            RegExp(r'\b(AB|AC|AD|AE|A|B|C|D|E)\b').firstMatch(l);
+      final l = linhas[i];
+      if (l.contains('CAT') && (l.contains('HAB') || l.contains('EGORIA') || l.startsWith('9'))) {
+        // Remove o próprio rótulo para não confundir letras do rótulo com categoria
+        final semRotulo = l
+            .replaceAll(RegExp(r'\b(9|CAT\.?|HAB\.?|CATEGORIA|HABILITACAO|HABILITAÇÃO)\b'), ' ')
+            .trim();
+
+        final naMesmaLinha = _buscarTokenCategoriaIsolado(semRotulo);
         if (naMesmaLinha != null) {
-          return _mapearCategoriaSuportada(naMesmaLinha.group(1)!);
+          return _mapearCategoriaSuportada(naMesmaLinha);
         }
-        if (i + 1 < linhas.length) {
-          final naProximaLinha = RegExp(r'\b(AB|AC|AD|AE|A|B|C|D|E)\b')
-              .firstMatch(linhas[i + 1].toUpperCase());
-          if (naProximaLinha != null) {
-            return _mapearCategoriaSuportada(naProximaLinha.group(1)!);
+
+        // Verifica até 2 linhas abaixo (muito comum no OCR em bloco da CNH)
+        for (int offset = 1; offset <= 2 && (i + offset) < linhas.length; offset++) {
+          final prox = linhas[i + offset];
+          if (_ehLinhaCabecalhoTabelaCategorias(prox)) continue;
+          final naProxima = _buscarTokenCategoriaIsolado(prox);
+          if (naProxima != null) {
+            return _mapearCategoriaSuportada(naProxima);
           }
         }
       }
     }
 
-    // Fallback: busca isolada dando prioridade a categorias profissionais (D, E, C, AB)
-    for (final cat in const ['D', 'E', 'C', 'AB', 'B', 'A']) {
-      if (RegExp(r'(?:^|\s)' + cat + r'(?:\s|$)', multiLine: true)
-          .hasMatch(texto.toUpperCase())) {
-        return cat;
+    // 2. Modelo CNH 2022+ (tabela inferior): categoria acompanhada de data DD/MM/AAAA na mesma linha
+    // Ex: "D 15/08/2023 15/08/2033" ou "AB 10/02/2018 10/02/2028"
+    final catsComData = <String>[];
+    for (final l in linhas) {
+      if (_ehLinhaCabecalhoTabelaCategorias(l)) continue;
+      final m = RegExp(r'^(AB|AC|AD|AE|A|B|C|D|E)\s+\d{2}/\d{2}/\d{4}').firstMatch(l);
+      if (m != null) {
+        catsComData.add(_mapearCategoriaSuportada(m.group(1)!));
+      }
+    }
+    if (catsComData.isNotEmpty) {
+      return _combinarCategoriasEncontradas(catsComData);
+    }
+
+    // 3. Linha isolada contendo APENAS uma categoria válida (ex: "AB", "D", "AE")
+    // Ignorando linhas que listam várias categorias juntas ("A B C D E" ou "ACC A B C D E")
+    for (final l in linhas) {
+      if (_ehLinhaCabecalhoTabelaCategorias(l)) continue;
+      if (RegExp(r'^(AB|AC|AD|AE|A|B|C|D|E)$').hasMatch(l)) {
+        return _mapearCategoriaSuportada(l);
       }
     }
 
     return null;
+  }
+
+  static bool _ehLinhaCabecalhoTabelaCategorias(String linha) {
+    // Ignora cabeçalhos fixos impressos no formulário da CNH ("ACC A B C D E" ou "A B C D E")
+    if (linha.contains('ACC')) return true;
+    final tokens = RegExp(r'\b[A-E]\b').allMatches(linha).length;
+    return tokens >= 3;
+  }
+
+  static String? _buscarTokenCategoriaIsolado(String trecho) {
+    if (_ehLinhaCabecalhoTabelaCategorias(trecho)) return null;
+    final m = RegExp(r'(?:^|[\s:|/-])(AB|AC|AD|AE|A|B|C|D|E)(?:$|[\s:|/-])').firstMatch(trecho);
+    return m?.group(1);
+  }
+
+  static String _combinarCategoriasEncontradas(List<String> cats) {
+    if (cats.contains('E')) return 'E';
+    if (cats.contains('D')) return 'D';
+    if (cats.contains('C')) return 'C';
+    if (cats.contains('A') && cats.contains('B')) return 'AB';
+    if (cats.contains('AB')) return 'AB';
+    if (cats.contains('B')) return 'B';
+    if (cats.contains('A')) return 'A';
+    return cats.first;
   }
 
   static String _mapearCategoriaSuportada(String rawCat) {
@@ -167,10 +213,12 @@ class CnhOcrService {
 
     final linhas = texto.split('\n');
 
-    // 1. Se encontrar o rótulo "NOME", verifica a mesma linha ou a linha imediatamente abaixo
     for (int i = 0; i < linhas.length; i++) {
       final l = linhas[i].trim().toUpperCase();
-      if (l == 'NOME' || l.startsWith('NOME ') || l.contains('2 NOME') || l.contains('NOME E SOBRENOME')) {
+      if (l == 'NOME' ||
+          l.startsWith('NOME ') ||
+          l.contains('2 NOME') ||
+          l.contains('NOME E SOBRENOME')) {
         final resto = l.replaceFirst(RegExp(r'^.*NOME[:\s]*'), '').trim();
         if (_ehNomeValido(resto, palavrasIgnoradas)) {
           return resto;
@@ -184,7 +232,6 @@ class CnhOcrService {
       }
     }
 
-    // 2. Fallback: pega a primeira linha limpa que pareça um nome completo em caixa alta
     for (final linha in linhas) {
       final limpa = linha.trim().toUpperCase();
       if (_ehNomeValido(limpa, palavrasIgnoradas)) {
@@ -197,7 +244,6 @@ class CnhOcrService {
 
   static bool _ehNomeValido(String candidato, List<String> ignorar) {
     if (candidato.length < 6 || candidato.length > 70) return false;
-    // Precisa ter pelo menos Nome + Sobrenome
     if (!RegExp(r'^[A-ZÀ-Ú]{2,}(?:\s+(?:D[AEIOU]S?|E|[A-ZÀ-Ú]{2,})){1,6}$')
         .hasMatch(candidato)) {
       return false;
@@ -211,7 +257,6 @@ class CnhOcrService {
   static DateTime? _extrairDataValidade(String texto) {
     final candidatos = <DateTime>[];
 
-    // Formato brasileiro DD/MM/AAAA
     for (final m in RegExp(r'\b(\d{2})/(\d{2})/(\d{4})\b').allMatches(texto)) {
       final dt = _validarDataValidade(
         int.tryParse(m.group(3)!),
@@ -222,8 +267,6 @@ class CnhOcrService {
     }
 
     if (candidatos.isEmpty) return null;
-    // Na frente da CNH existem até 4 datas (Nascimento, 1ª Hab., Emissão e Validade).
-    // A Validade da CNH é sempre a data mais futura de todas.
     candidatos.sort((a, b) => b.compareTo(a));
     return candidatos.first;
   }
