@@ -10,6 +10,7 @@ dependencies:
   mobile_scanner: ^6.0.2
   wakelock_plus: ^1.2.8
   image_picker: ^1.1.2
+  google_mlkit_text_recognition: ^0.14.0
   flutter:
     sdk: flutter
   flutter_localizations:
