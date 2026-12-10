@@ -29,10 +29,16 @@ def atualizar_manifest():
     mlkit_meta = """
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode" />
+            android:value="ocr" />
     """
     if "com.google.mlkit.vision.DEPENDENCIES" not in c:
         c = c.replace("</application>", mlkit_meta + "\n    </application>")
+    else:
+        c = re.sub(
+            r'android:value="barcode"',
+            'android:value="ocr"',
+            c,
+        )
 
     receivers = """
     <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
@@ -55,13 +61,10 @@ def atualizar_manifest():
 def criar_proguard_rules():
     os.makedirs("android/app", exist_ok=True)
     proguard_path = "android/app/proguard-rules.pro"
-    rules = """# Regras para manter MLKit, CameraX e mobile_scanner no build Release
+    rules = """# Regras para manter MLKit Text Recognition (OCR) no build Release
 -keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.** { *; }
--keep class androidx.camera.** { *; }
--keep class dev.steenbakker.mobile_scanner.** { *; }
 -dontwarn com.google.mlkit.**
--dontwarn androidx.camera.**
 """
     with open(proguard_path, "w", encoding="utf-8") as f:
         f.write(rules)
@@ -105,19 +108,18 @@ def atualizar_app_gradle():
             else:
                 gc += f"\ndependencies {{\n{desug_dep}\n}}\n"
 
-        # Empacota o leitor de barcode do MLKit localmente no APK
-        if "com.google.mlkit:barcode-scanning" not in gc:
+        # Empacota o modelo de OCR latino do MLKit localmente no APK
+        if "com.google.mlkit:text-recognition" not in gc:
             mlkit_dep = (
-                '    implementation("com.google.mlkit:barcode-scanning:17.3.0")'
+                '    implementation("com.google.mlkit:text-recognition:16.0.1")'
                 if is_kts
-                else '    implementation "com.google.mlkit:barcode-scanning:17.3.0"'
+                else '    implementation "com.google.mlkit:text-recognition:16.0.1"'
             )
             if "dependencies {" in gc:
                 gc = gc.replace("dependencies {", f"dependencies {{\n{mlkit_dep}")
             else:
                 gc += f"\ndependencies {{\n{mlkit_dep}\n}}\n"
 
-        # Garante regras do ProGuard no buildTypes release
         if "proguard-rules.pro" not in gc:
             proguard_cfg = (
                 '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
@@ -131,7 +133,6 @@ def atualizar_app_gradle():
                 count=1,
             )
 
-        # Desabilita lintVitalAnalyzeRelease para evitar bug do Lint no JDK 17 (List.removeLast)
         if "checkReleaseBuilds" not in gc:
             lint_block = (
                 "\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n"
