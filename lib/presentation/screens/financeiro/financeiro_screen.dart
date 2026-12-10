@@ -158,6 +158,8 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 720),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -199,14 +201,12 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
               }
             }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-              ),
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom +
+                MediaQuery.viewPaddingOf(ctx).bottom;
+
+            return SafeArea(
               child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, 16, 20, bottomInset + 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,7 +227,7 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: anoController,
                       keyboardType: TextInputType.number,
@@ -241,8 +241,8 @@ class _FinanceiroScreenState extends State<FinanceiroScreen> {
                     ),
                     const SizedBox(height: 12),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: 10,
+                      runSpacing: 10,
                       children: [
                         FilledButton.tonalIcon(
                           onPressed: processando
