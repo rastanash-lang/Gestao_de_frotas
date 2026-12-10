@@ -25,6 +25,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   ResumoDashboard? _resumo;
   NivelUrgencia? _filtroUrgencia;
+  CategoriaAlerta? _filtroCategoria;
   bool _carregando = true;
 
   @override
@@ -114,7 +115,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _atualizarDataAlerta(AlertaItemModel alerta) async {
-    final dataInicial = DateTime.tryParse(alerta.dataVencimento) ?? DateTime.now();
+    final dataInicial =
+        DateTime.tryParse(alerta.dataVencimento) ?? DateTime.now();
     final novaData = await showDatePicker(
       context: context,
       initialDate: dataInicial,
@@ -196,68 +198,82 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _abrirDetalhesAlerta(AlertaItemModel alerta) async {
     await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 680),
+      builder: (ctx) {
+        final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom +
+            MediaQuery.viewPaddingOf(ctx).bottom;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 20, 20, bottomInset + 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
-                  backgroundColor: AppTheme.corFundoUrgencia(alerta.urgencia),
-                  child: Icon(
-                    _iconeCategoria(alerta.categoria),
-                    color: AppTheme.corTextoUrgencia(alerta.urgencia),
-                  ),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor:
+                          AppTheme.corFundoUrgencia(alerta.urgencia),
+                      child: Icon(
+                        _iconeCategoria(alerta.categoria),
+                        color: AppTheme.corTextoUrgencia(alerta.urgencia),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        alerta.titulo,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    alerta.titulo,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
+                const SizedBox(height: 12),
+                Text(
+                  alerta.subtitulo,
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade700),
+                ),
+                const SizedBox(height: 10),
+                SemaforoBadge(dataIso: alerta.dataVencimento),
+                const SizedBox(height: 20),
+                if (alerta.categoria == CategoriaAlerta.tributo)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        await _marcarParcelaTributoComoPaga(alerta);
+                      },
+                      icon: const Icon(Icons.check_circle),
+                      label: const Text('Marcar parcela como paga'),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        await _atualizarDataAlerta(alerta);
+                      },
+                      icon: const Icon(Icons.edit_calendar),
+                      label: const Text('Atualizar validade / status'),
                     ),
                   ),
-                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              alerta.subtitulo,
-              style: TextStyle(fontSize: 14, color: Colors.grey.shade700),
-            ),
-            const SizedBox(height: 10),
-            SemaforoBadge(dataIso: alerta.dataVencimento),
-            const SizedBox(height: 18),
-            if (alerta.categoria == CategoriaAlerta.tributo)
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await _marcarParcelaTributoComoPaga(alerta);
-                  },
-                  icon: const Icon(Icons.check_circle),
-                  label: const Text('Marcar parcela como paga'),
-                ),
-              )
-            else
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await _atualizarDataAlerta(alerta);
-                  },
-                  icon: const Icon(Icons.edit_calendar),
-                  label: const Text('Atualizar validade / status'),
-                ),
-              ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -339,6 +355,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Widget _buildChipCategoria({
+    required String label,
+    required IconData icone,
+    required CategoriaAlerta? categoria,
+    required int quantidade,
+  }) {
+    final selecionado = _filtroCategoria == categoria;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        avatar: Icon(icone, size: 17),
+        label: Text('$label ($quantidade)'),
+        selected: selecionado,
+        onSelected: (_) {
+          setState(() {
+            _filtroCategoria = selecionado ? null : categoria;
+          });
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_carregando || _resumo == null) {
@@ -346,14 +384,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     final r = _resumo!;
-    final alertasFiltrados = _filtroUrgencia == null
+
+    // Base filtrada pela urgência (semáforo), para exibir contagens corretas nas categorias
+    final basePorUrgencia = _filtroUrgencia == null
         ? r.alertas
         : r.alertas.where((a) => a.urgencia == _filtroUrgencia).toList();
+
+    final alertasFiltrados = _filtroCategoria == null
+        ? basePorUrgencia
+        : basePorUrgencia
+            .where((a) => a.categoria == _filtroCategoria)
+            .toList();
+
+    final qtdTacografo = basePorUrgencia
+        .where((a) => a.categoria == CategoriaAlerta.tacografo)
+        .length;
+    final qtdVistoria = basePorUrgencia
+        .where((a) => a.categoria == CategoriaAlerta.vistoria)
+        .length;
+    final qtdToxicologico = basePorUrgencia
+        .where((a) => a.categoria == CategoriaAlerta.toxicologico)
+        .length;
+    final qtdCnh =
+        basePorUrgencia.where((a) => a.categoria == CategoriaAlerta.cnh).length;
+    final qtdTributo = basePorUrgencia
+        .where((a) => a.categoria == CategoriaAlerta.tributo)
+        .length;
+
+    final temAlgumFiltro =
+        _filtroUrgencia != null || _filtroCategoria != null;
 
     return RefreshIndicator(
       onRefresh: _carregar,
       child: ListView(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
           Row(
             children: [
@@ -482,12 +546,56 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                _buildChipCategoria(
+                  label: 'Todos',
+                  icone: Icons.list_alt,
+                  categoria: null,
+                  quantidade: basePorUrgencia.length,
+                ),
+                _buildChipCategoria(
+                  label: 'Tacógrafo',
+                  icone: Icons.speed,
+                  categoria: CategoriaAlerta.tacografo,
+                  quantidade: qtdTacografo,
+                ),
+                _buildChipCategoria(
+                  label: 'Vistoria',
+                  icone: Icons.fact_check,
+                  categoria: CategoriaAlerta.vistoria,
+                  quantidade: qtdVistoria,
+                ),
+                _buildChipCategoria(
+                  label: 'Toxicológico',
+                  icone: Icons.science,
+                  categoria: CategoriaAlerta.toxicologico,
+                  quantidade: qtdToxicologico,
+                ),
+                _buildChipCategoria(
+                  label: 'CNH',
+                  icone: Icons.badge,
+                  categoria: CategoriaAlerta.cnh,
+                  quantidade: qtdCnh,
+                ),
+                _buildChipCategoria(
+                  label: 'Tributos',
+                  icone: Icons.receipt_long,
+                  categoria: CategoriaAlerta.tributo,
+                  quantidade: qtdTributo,
+                ),
+              ],
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
-                  _filtroUrgencia == null
+                  !temAlgumFiltro
                       ? 'Próximos Vencimentos (${alertasFiltrados.length})'
                       : 'Alertas Filtrados (${alertasFiltrados.length})',
                   style: const TextStyle(
@@ -496,10 +604,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
-              if (_filtroUrgencia != null)
+              if (temAlgumFiltro)
                 TextButton(
-                  onPressed: () => setState(() => _filtroUrgencia = null),
-                  child: const Text('Limpar filtro'),
+                  onPressed: () => setState(() {
+                    _filtroUrgencia = null;
+                    _filtroCategoria = null;
+                  }),
+                  child: const Text('Limpar filtros'),
                 ),
             ],
           ),
