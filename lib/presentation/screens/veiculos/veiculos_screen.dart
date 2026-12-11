@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/currency_helper.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../data/models/veiculo_model.dart';
 import '../../../data/repositories/veiculo_repository.dart';
@@ -20,6 +21,7 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
   List<VeiculoModel> _veiculos = [];
   VeiculoModel? _selecionado;
   String _filtroStatus = 'Todos';
+  String _filtroTipo = 'Todos';
   bool _carregando = true;
 
   static const List<String> _filtros = [
@@ -27,6 +29,16 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
     'Ativo',
     'Em Manutenção',
     'Inativo',
+  ];
+
+  static const List<String> _filtrosCategoria = [
+    'Todos',
+    'PASSAGEIRO ONIBUS',
+    'MISTO CAMIONETA',
+    'PASSAGEIRO MICROONIBUS',
+    'PAS/MICROONIB',
+    'PAS/ONIBUS',
+    'RESERVA',
   ];
 
   @override
@@ -44,10 +56,18 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
   Future<void> _carregar() async {
     setState(() => _carregando = true);
     try {
-      final lista = await _veiculoRepo.listarTodos(
+      final listaBruta = await _veiculoRepo.listarTodos(
         busca: _buscaController.text,
         statusFiltro: _filtroStatus,
       );
+      final lista = _filtroTipo == 'Todos'
+          ? listaBruta
+          : listaBruta
+              .where(
+                (v) => v.tipo.trim().toUpperCase() == _filtroTipo.toUpperCase(),
+              )
+              .toList();
+
       VeiculoModel? atual = _selecionado;
       if (atual != null) {
         atual = lista.where((v) => v.id == atual!.id).firstOrNull;
@@ -80,7 +100,9 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
 
   Future<void> _abrirDetalhes(VeiculoModel veiculo) async {
     final alterou = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => VeiculoDetailScreen(veiculoId: veiculo.id)),
+      MaterialPageRoute(
+        builder: (_) => VeiculoDetailScreen(veiculoId: veiculo.id),
+      ),
     );
     if (alterou == true) {
       await _carregar();
@@ -92,7 +114,9 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Excluir veículo'),
-        content: Text('Deseja excluir o veículo ${veiculo.placa} (${veiculo.modelo})?'),
+        content: Text(
+          'Deseja excluir o veículo ${veiculo.placa} (${veiculo.modelo})?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -118,6 +142,13 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
 
   Widget _buildCardVeiculo(VeiculoModel v, {bool isTablet = false}) {
     final selecionado = isTablet && _selecionado?.id == v.id;
+    final detalhesLinha = <String>[
+      v.tipo,
+      'Ano ${v.ano} (${v.textoAnosDeUso})',
+      if (v.capacidade != null) 'Cap: ${v.capacidade} lug.',
+      if (v.ufEmplacamento != null && v.ufEmplacamento!.isNotEmpty)
+        v.ufEmplacamento!,
+    ];
 
     return Card(
       color: selecionado
@@ -142,7 +173,10 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                   Expanded(
                     child: Text(
                       '${v.placa} • ${v.modelo}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   Chip(
@@ -156,7 +190,10 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                       if (acao == 'excluir') _excluir(v);
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'detalhes', child: Text('Vínculos e Detalhes')),
+                      PopupMenuItem(
+                        value: 'detalhes',
+                        child: Text('Vínculos e Detalhes'),
+                      ),
                       PopupMenuItem(value: 'editar', child: Text('Editar')),
                       PopupMenuItem(value: 'excluir', child: Text('Excluir')),
                     ],
@@ -164,9 +201,20 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                 ],
               ),
               Text(
-                '${v.tipo} • Ano ${v.ano}',
+                detalhesLinha.join(' • '),
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
               ),
+              if (v.valorVenal != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Valor Venal: ${CurrencyHelper.formatar(v.valorVenal!)}',
+                  style: TextStyle(
+                    color: Colors.grey.shade800,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
@@ -184,6 +232,65 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                           'Tacógrafo: ${DateHelper.isoParaBr(v.validadeTacografo)} (${DateHelper.textoPrazo(v.validadeTacografo!)})',
                     ),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPainelDireitoTablet(VeiculoModel v) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${v.placa} • ${v.modelo}',
+                      style: const TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Editar veículo',
+                    onPressed: () => _abrirFormulario(veiculo: v),
+                    icon: const Icon(Icons.edit),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              Text('Categoria: ${v.tipo}'),
+              const SizedBox(height: 6),
+              Text('Ano de Fabricação: ${v.ano} (${v.textoAnosDeUso})'),
+              const SizedBox(height: 6),
+              Text(
+                'Capacidade: ${v.capacidade != null ? '${v.capacidade} passageiros' : 'Não informada'}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Valor Venal: ${v.valorVenal != null ? CurrencyHelper.formatar(v.valorVenal!) : 'Não informado'}',
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Estado / UF: ${(v.ufEmplacamento != null && v.ufEmplacamento!.isNotEmpty) ? v.ufEmplacamento : 'Não informado'}',
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _abrirDetalhes(v),
+                  icon: const Icon(Icons.manage_accounts),
+                  label: Text('Gerenciar Vínculos de ${v.placa}'),
+                ),
               ),
             ],
           ),
@@ -223,19 +330,35 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
-              children: _filtros.map((status) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(status),
-                    selected: _filtroStatus == status,
-                    onSelected: (_) {
-                      setState(() => _filtroStatus = status);
-                      _carregar();
-                    },
-                  ),
-                );
-              }).toList(),
+              children: [
+                ..._filtros.map((status) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(status),
+                      selected: _filtroStatus == status,
+                      onSelected: (_) {
+                        setState(() => _filtroStatus = status);
+                        _carregar();
+                      },
+                    ),
+                  );
+                }),
+                const SizedBox(width: 8),
+                ..._filtrosCategoria.map((cat) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      label: Text(cat == 'Todos' ? 'Todas Categorias' : cat),
+                      selected: _filtroTipo == cat,
+                      onSelected: (_) {
+                        setState(() => _filtroTipo = cat);
+                        _carregar();
+                      },
+                    ),
+                  );
+                }),
+              ],
             ),
           ),
           Expanded(
@@ -245,6 +368,7 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                     ? const Center(child: Text('Nenhum veículo cadastrado.'))
                     : isTablet
                         ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 flex: 5,
@@ -261,15 +385,7 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                               Expanded(
                                 flex: 5,
                                 child: _selecionado != null
-                                    ? Center(
-                                        child: FilledButton.icon(
-                                          onPressed: () => _abrirDetalhes(_selecionado!),
-                                          icon: const Icon(Icons.manage_accounts),
-                                          label: Text(
-                                            'Gerenciar Vínculos de ${_selecionado!.placa}',
-                                          ),
-                                        ),
-                                      )
+                                    ? _buildPainelDireitoTablet(_selecionado!)
                                     : const SizedBox.shrink(),
                               ),
                             ],
@@ -277,7 +393,8 @@ class _VeiculosScreenState extends State<VeiculosScreen> {
                         : ListView.builder(
                             padding: const EdgeInsets.all(12),
                             itemCount: _veiculos.length,
-                            itemBuilder: (_, i) => _buildCardVeiculo(_veiculos[i]),
+                            itemBuilder: (_, i) =>
+                                _buildCardVeiculo(_veiculos[i]),
                           ),
           ),
         ],
