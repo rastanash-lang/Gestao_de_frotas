@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/utils/currency_helper.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../data/models/motorista_model.dart';
 import '../../../data/models/veiculo_model.dart';
@@ -192,8 +193,9 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
                   DropdownButtonFormField<MotoristaModel>(
                     initialValue: escolhido,
                     isExpanded: true,
-                    decoration:
-                        const InputDecoration(labelText: 'Selecione o motorista'),
+                    decoration: const InputDecoration(
+                      labelText: 'Selecione o motorista',
+                    ),
                     items: itensSeletor.map((item) {
                       final m = item.motorista;
                       final resumoRestricao = item.alertas.join(' • ');
@@ -424,15 +426,43 @@ class _VeiculoDetailScreenState extends State<VeiculoDetailScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${v.modelo} (${v.ano})',
+                            '${v.modelo} (${v.ano} • ${v.textoAnosDeUso})',
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Text(
-                            'Placa: ${v.placa} • Tipo: ${v.tipo} • Status: ${v.status}',
+                            'Placa: ${v.placa} • Categoria: ${v.tipo} • Status: ${v.status}',
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
+                            children: [
+                              if (v.capacidade != null)
+                                Chip(
+                                  avatar: const Icon(Icons.event_seat, size: 16),
+                                  label: Text('Capacidade: ${v.capacidade} lug.'),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              if (v.valorVenal != null)
+                                Chip(
+                                  avatar: const Icon(Icons.attach_money, size: 16),
+                                  label: Text(
+                                    'Valor Venal: ${CurrencyHelper.formatar(v.valorVenal!)}',
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              if (v.ufEmplacamento != null &&
+                                  v.ufEmplacamento!.isNotEmpty)
+                                Chip(
+                                  avatar: const Icon(Icons.map_outlined, size: 16),
+                                  label: Text('Estado: ${v.ufEmplacamento}'),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 12),
                           Wrap(
