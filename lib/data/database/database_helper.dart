@@ -20,7 +20,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -33,6 +33,26 @@ class DatabaseHelper {
     if (oldVersion < 2) {
       await ConfiguracaoRepository.criarTabela(db);
     }
+    if (oldVersion < 3) {
+      final cols = await db.rawQuery('PRAGMA table_info(veiculos)');
+      final existentes = cols.map((c) => c['name'].toString()).toSet();
+
+      if (!existentes.contains('capacidade')) {
+        await db.execute(
+          'ALTER TABLE veiculos ADD COLUMN capacidade INTEGER',
+        );
+      }
+      if (!existentes.contains('valor_venal')) {
+        await db.execute(
+          'ALTER TABLE veiculos ADD COLUMN valor_venal REAL',
+        );
+      }
+      if (!existentes.contains('uf_emplacamento')) {
+        await db.execute(
+          'ALTER TABLE veiculos ADD COLUMN uf_emplacamento TEXT',
+        );
+      }
+    }
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -43,6 +63,9 @@ class DatabaseHelper {
         modelo TEXT NOT NULL,
         ano INTEGER NOT NULL,
         tipo TEXT NOT NULL,
+        capacidade INTEGER,
+        valor_venal REAL,
+        uf_emplacamento TEXT,
         status TEXT NOT NULL,
         validade_tacografo TEXT,
         data_vistoria TEXT NOT NULL,
