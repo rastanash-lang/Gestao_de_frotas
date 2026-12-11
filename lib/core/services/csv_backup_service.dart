@@ -119,12 +119,19 @@ class CsvBackupService {
   }
 
   double? _toDouble(dynamic valor) {
-    final s = _limparCelula(valor);
+    final s = _limparCelula(valor)
+        .replaceAll('R\$', '')
+        .replaceAll('r\$', '')
+        .trim();
     if (s.isEmpty) return null;
-    final normalizado = s.contains(',') && !s.contains('.')
-        ? s.replaceAll(',', '.')
-        : s.replaceAll(',', '');
-    return double.tryParse(normalizado);
+    if (s.contains(',') && s.contains('.')) {
+      // Formato brasileiro: 80.267,00 -> 80267.00
+      return double.tryParse(s.replaceAll('.', '').replaceAll(',', '.'));
+    }
+    if (s.contains(',') && !s.contains('.')) {
+      return double.tryParse(s.replaceAll(',', '.'));
+    }
+    return double.tryParse(s);
   }
 
   String _valorPorColuna(
@@ -237,8 +244,18 @@ class CsvBackupService {
       throw Exception('O arquivo CSV não contém linhas válidas.');
     }
 
-    final primeira =
+    // Se a primeira linha for metadado de planilha ("Colunas1,Colunas2...") e a segunda for o cabeçalho real, pula a linha 0
+    int linhaCabecalhoIdx = 0;
+    final linha0 =
         linhas.first.map((e) => _limparCelula(e).toLowerCase()).toList();
+    if (linhas.length > 1 &&
+        linha0.any((c) => c.startsWith('colunas'))) {
+      linhaCabecalhoIdx = 1;
+    }
+
+    final primeira = linhas[linhaCabecalhoIdx]
+        .map((e) => _limparCelula(e).toLowerCase())
+        .toList();
     final Map<String, int> mapaColunas = {};
     for (int c = 0; c < primeira.length; c++) {
       if (primeira[c].isNotEmpty) {
@@ -258,7 +275,8 @@ class CsvBackupService {
         mapaColunas.containsKey('data_inicio')) {
       tipoDetectado = 'Vínculos (vinculos)';
     } else if (mapaColunas.containsKey('placa') ||
-        mapaColunas.containsKey('modelo')) {
+        mapaColunas.containsKey('modelo') ||
+        mapaColunas.containsKey('veiculos')) {
       tipoDetectado = 'Veículos (veiculos)';
     } else if (mapaColunas.containsKey('cpf') ||
         mapaColunas.containsKey('nome')) {
@@ -270,7 +288,7 @@ class CsvBackupService {
     }
 
     final temCabecalho = mapaColunas.isNotEmpty;
-    final inicioIdx = temCabecalho ? 1 : 0;
+    final inicioIdx = temCabecalho ? linhaCabecalhoIdx + 1 : 0;
 
     int importados = 0;
     int duplicadosIgnorados = 0;
@@ -660,31 +678,54 @@ class CsvBackupService {
 
     final existentePlaca = await db.query(
       'veiculos',
-      columns: ['id'],
       where: 'placa = ?',
       whereArgs: [placa],
       limit: 1,
     );
-    String? idExistente =
-        existentePlaca.isNotEmpty ? existentePlaca.first['id'].toString() : null;
+    Map<String, Object?>? registroExistente =
+        existentePlaca.isNotEmpty ? existentePlaca.first : null;
 
-    if (idExistente == null) {
+    if (registroExistente == null) {
       final existenteId = await db.query(
         'veiculos',
-        columns: ['id'],
         where: 'id = ?',
         whereArgs: [id],
         limit: 1,
       );
       if (existenteId.isNotEmpty) {
-        idExistente = existenteId.first['id'].toString();
+        registroExistente = existenteId.first;
       }
     }
 
+    final String? idExistente = registroExistente?['id']?.toString();
+
     final modeloRaw = _valorPorColuna(row, cols, ['modelo'], 2);
-    final ano =
-        _toInt(_valorPorColuna(row, cols, ['ano'], 3)) ?? DateTime.now().year;
-    final tipoRaw = _valorPorColuna(row, cols, ['tipo'], 4);
+    final ano = _toInt(
+          _valorPorColuna(
+            row,
+            cols,
+            ['ano', 'ano de fabricação', 'ano de fabricacao', 'ano_fabricacao'],
+            3,
+          ),
+        ) ??
+        (registroExistente?['ano'] as num?)?.toInt() ??
+        DateTime.now().year;
+
+    final tipoRaw =
+        _valorPorColuna(row, cols, ['tipo', 'veiculos', 'categoria'], 4);
+    final capacidade = _toInt(
+      _valorPorColuna(row, cols, ['capacidade', 'cap', 'lotacao'], -1),
+    );
+    final valorVenal = _toDouble(
+      _valorPorColuna(row, cols, ['valor_venal', 'valor venal'], -1),
+    );
+    final ufRaw = _valorPorColuna(
+      row,
+      cols,
+      ['uf_emplacamento', 'estado', 'uf'],
+      -1,
+    );
+
     final statusRaw = _valorPorColuna(row, cols, ['status'], 5);
     final tacografoRaw =
         _valorPorColuna(row, cols, ['validade_tacografo', 'tacografo'], 6);
@@ -697,17 +738,45 @@ class CsvBackupService {
     final syncStatus =
         _toInt(_valorPorColuna(row, cols, ['sync_status'], 10)) ?? 0;
 
+    // Se o registro já existe no banco e a planilha complementar não traz modelo/vistoria/tacógrafo, preserva os existentes
+    final modeloFinal = modeloRaw.isNotEmpty
+        ? modeloRaw
+        : (registroExistente?['modelo']?.toString().isNotEmpty == true
+            ? registroExistente!['modelo'].toString()
+            : (tipoRaw.isNotEmpty ? tipoRaw.toUpperCase() : 'Veículo $placa'));
+
+    final tipoFinal = tipoRaw.isNotEmpty
+        ? tipoRaw.toUpperCase()
+        : (registroExistente?['tipo']?.toString() ?? 'Outro');
+
+    final statusFinal = statusRaw.isNotEmpty
+        ? statusRaw
+        : (registroExistente?['status']?.toString() ?? 'Ativo');
+
+    final tacografoFinal = tacografoRaw.isNotEmpty
+        ? tacografoRaw
+        : registroExistente?['validade_tacografo']?.toString();
+
+    final vistoriaFinal = vistoriaRaw.isNotEmpty
+        ? vistoriaRaw
+        : (registroExistente?['data_vistoria']?.toString() ??
+            DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180))));
+
     final dadosVeiculo = <String, dynamic>{
       'id': id,
       'placa': placa,
-      'modelo': modeloRaw.isEmpty ? 'Veículo $placa' : modeloRaw,
+      'modelo': modeloFinal,
       'ano': ano,
-      'tipo': tipoRaw.isNotEmpty ? tipoRaw : 'Outro',
-      'status': statusRaw.isNotEmpty ? statusRaw : 'Ativo',
-      'validade_tacografo': tacografoRaw.isEmpty ? null : tacografoRaw,
-      'data_vistoria': vistoriaRaw.isEmpty
-          ? DateHelper.dateToIso(DateTime.now().add(const Duration(days: 180)))
-          : vistoriaRaw,
+      'tipo': tipoFinal,
+      'capacidade': capacidade ?? (registroExistente?['capacidade'] as num?)?.toInt(),
+      'valor_venal':
+          valorVenal ?? (registroExistente?['valor_venal'] as num?)?.toDouble(),
+      'uf_emplacamento': ufRaw.isNotEmpty
+          ? ufRaw.toUpperCase()
+          : registroExistente?['uf_emplacamento']?.toString(),
+      'status': statusFinal,
+      'validade_tacografo': tacografoFinal,
+      'data_vistoria': vistoriaFinal,
       'created_at': createdAt.isNotEmpty ? createdAt : now,
       'updated_at': updatedAt.isNotEmpty ? updatedAt : now,
       'sync_status': syncStatus,
@@ -976,7 +1045,7 @@ class CsvBackupService {
 
     final backup = {
       'app': 'gestao_de_frotas',
-      'versao_schema': 1,
+      'versao_schema': 3,
       'gerado_em': DateHelper.nowIsoTimestamp(),
       'veiculos': await db.query('veiculos'),
       'motoristas': await db.query('motoristas'),
